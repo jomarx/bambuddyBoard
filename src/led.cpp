@@ -58,20 +58,14 @@ void ledTick(const LedInput &in) {
   }
   if (s.led == LedMode::Off || s.ledLevel == 0) { output(0, 0, 0); return; }
 
-  // Pick a colour and how strongly it pulses (k = 1 is steady).
   uint8_t r = 0, g = 0, b = 0;
   float k = 1;
-  if (in.alert) { r = 255; k = breathe(1600); }                       // limit alert: red pulse
-  else if (in.back) { g = 255; b = 40; k = breathe(2400); }           // limit reset: green pulse
-  else if (s.led == LedMode::Alerts) { output(0, 0, 0); return; }     // nothing to report
-  else if (in.offline || in.pct < 0) { g = 40; b = 255; k = 0.35f * breathe(4000); }  // no data: dim blue
-  // Same thresholds as the gauge colours (levelColor in ui.cpp).
-  else if (in.pct >= 85) { r = 255; }
-  else if (in.pct >= 60) { r = 255; g = 110; }
-  else { g = 255; b = 30; }
+  if (in.awaiting) { r = 255; g = 110; k = breathe(1600); }              // plate waiting: amber pulse
+  else if (in.offline) { g = 40; b = 255; k = 0.35f * breathe(4000); }  // can't reach Bambuddy: dim blue
+  else { output(0, 0, 0); return; }                                      // nothing to report
 
-  // The level setting, a third of it while the screen is dimmed; alerts ignore the dim.
+  // The level setting, a third of it while the screen is dimmed; a waiting plate ignores the dim.
   float level = s.ledLevel / 255.0f * k;
-  if (in.dimmed && !in.alert && !in.back) level /= 3;
+  if (in.dimmed && !in.awaiting) level /= 3;
   output(r * level, g * level, b * level);
 }

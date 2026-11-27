@@ -14,15 +14,14 @@ stamp=$(date +%Y-%m-%d\ %H:%M)
 out="reviews/$(date +%Y%m%d-%H%M%S)-$short.md"
 mkdir -p reviews
 
-prompt="Review commit $sha of this repository for real defects. The repo is claudeBoard: ESP32
-firmware in src/ (PlatformIO, TFT_eSPI) and a Node companion in companion/ that talk JSON over
-serial. Read CLAUDE.md first: it lists rules a change must follow (for example, a new board
-setting must be added in config.js normalize(), the page, Settings in src/model.h,
-applyConfig/protocolSendSettings and settings.cpp; the protocol must change in src/protocol.h
-and the companion together).
+prompt="Review commit $sha of this repository for real defects. The repo is bambuddyBoard: ESP32
+firmware in src/ (PlatformIO, TFT_eSPI) that talks to a Bambuddy server over HTTP and clears a
+printer's plate when its tile is tapped. Read CLAUDE.md first: it lists rules a change must follow
+(for example, a clear may only be sent for a printer awaiting a clear on a fresh status, and the HTTP
+task on core 0 shares nothing mutable with loop()).
 
 Look at the commit with git show $sha, and read the surrounding code it touches. Report only:
-bugs and crashes, protocol or setting mismatches between the firmware and the companion, broken
+bugs and crashes, requests that could clear a plate that is not awaiting a clear, races between the tasks, broken
 CLAUDE.md rules, security problems, and drawing that overlaps or leaves the 240x320 / 320x240
 screen. No style notes, no praise, nothing speculative you could not point to in the code.
 
