@@ -12,6 +12,7 @@
 #include "net.h"
 #include "portal.h"
 #include "bambuddy.h"
+#include "webui.h"
 
 Settings g_settings;
 Printer g_printers[MAX_PRINTERS];
@@ -32,22 +33,37 @@ static void show(View v) {
 // ---------- brightness / idle dim ----------
 
 static uint32_t lastActivityMs = 0;
-static bool dimmed = false;
+static bool dimmed = false;    // dimmed or off: the next touch only wakes the screen
+static uint8_t screenLevel = 0;   // 0 full, 1 dimmed, 2 off
+
+static void setScreenLevel(uint8_t lvl) {
+  if (lvl == screenLevel) return;
+  screenLevel = lvl;
+  dimmed = lvl != 0;
+  uiSetBrightness(lvl == 0 ? g_settings.brightness : lvl == 1 ? max<uint8_t>(g_settings.brightness / 5, 4) : 0);
+}
 
 static void wake() {
   lastActivityMs = millis();
-  if (dimmed) {
-    dimmed = false;
-    uiSetBrightness(g_settings.brightness);
-  }
+  setScreenLevel(0);
 }
 
+static bool anyAlert() {
+  for (int i = 0; i < g_printerCount; i++)
+    if (g_printers[i].alert) return true;
+  return false;
+}
+
+// Idle: dim after `dim` s, off after `off` s. A plate waiting to be cleared keeps the screen
+// at least dimmed, so its amber tile can still be seen.
 static void tickDim() {
-  if (shown == View::Setup || g_settings.dim == 0) return;
-  if (!dimmed && millis() - lastActivityMs > g_settings.dim * 1000UL) {
-    dimmed = true;
-    uiSetBrightness(max<uint8_t>(g_settings.brightness / 5, 4));
-  }
+  if (shown == View::Setup) return;
+  const uint32_t idle = millis() - lastActivityMs;
+  const Settings &s = g_settings;
+  uint8_t lvl = 0;
+  if (s.dim && idle > s.dim * 1000UL) lvl = 1;
+  if (s.off && idle > s.off * 1000UL) lvl = anyAlert() ? 1 : 2;
+  setScreenLevel(lvl);
 }
 
 static void cycleBrightness() {
@@ -98,7 +114,11 @@ static void applyStatus(const BbResult &r) {
   p.awaiting = r.awaiting;
   p.progress = r.progress;
   p.remaining = r.remaining;
-  if (p.awaiting && !wasAwaiting) wake();   // a plate to clear lights the screen
+  if (p.awaiting && !wasAwaiting && !p.alert) {
+    p.alert = true;                          // the LED blinks until the tile is tapped
+    wake();                                  // a plate to clear lights the screen
+    ledBlink(255, 110, 0, 10, 70, 70);       // and the LED bursts before its steady blinks
+  }
   dirty = true;
 }
 
@@ -106,13 +126,14 @@ static void applyClear(const BbResult &r) {
   const bool known = r.slot >= 0 && r.slot < g_printerCount;
   const char *name = known ? g_printers[r.slot].name : "?";
   if (known) g_printers[r.slot].clearing = false;
+  if (known && r.ok) g_printers[r.slot].alert = false;   // a failed clear keeps it blinking
   protocolSendClear(known ? g_printers[r.slot].id : -1, r.http, r.ok, r.msg);
   if (r.ok) {
     banner(BannerKind::Ok, name, r.msg);
-    ledFlash(0, 255, 60, 700);
+    ledBlink(0, 255, 60, 3, 150, 150);
   } else if (r.http) {
     banner(BannerKind::Error, name, r.msg);   // Bambuddy said no, or the request failed
-    ledFlash(255, 0, 0, 700);
+    ledBlink(255, 0, 0, 3, 400, 250);
   } else {
     banner(BannerKind::Refused, name, r.msg); // refused on the board: nothing was sent
   }
@@ -150,6 +171,13 @@ static void stepPage(int dir) {
 static void tapPrinter(int i) {
   Printer &p = g_printers[i];
   if (p.clearing) return;
+  // A latched alert on a tile with nothing to clear now (cleared from Bambuddy's page, or no
+  // fresh status): the tap dismisses it and stops the LED. Nothing is sent.
+  if (p.alert && !(p.fresh() && p.awaiting)) {
+    p.alert = false;
+    banner(BannerKind::Refused, p.name, p.fresh() ? "cleared elsewhere" : "dismissed, no status");
+    return;
+  }
   if (!p.fresh()) { banner(BannerKind::Refused, p.name, "no status, not sent"); return; }
   if (!p.awaiting) { banner(BannerKind::Refused, p.name, "nothing to clear"); return; }
   if (!bbRequestClear(i)) { banner(BannerKind::Refused, p.name, "busy, try again"); return; }
@@ -173,6 +201,7 @@ static void handleTap(int x, int y) {
 
 static void openSetup() {
   bbPause(true);
+  webuiStop();   // the setup page takes port 80
   portalStart();
   wake();
   show(View::Setup);
@@ -182,6 +211,7 @@ static void openSetup() {
 static void closeSetup() {
   portalStop();
   bbPause(false);
+  webuiStart();
   if (shown == View::Setup) show(page);
   protocolSendNet();
 }
@@ -230,6 +260,7 @@ void setup() {
   // Wi-Fi stack breaks up the heap.
   netBegin();
   bbBegin();
+  webuiStart();
   // Nothing stored: open setup right away so the board can be set up from a phone.
   if (!netSettings().configured()) openSetup();
 }
@@ -248,10 +279,9 @@ static uint32_t timeSignature() {
 static void applySettings(const Settings &before) {
   const Settings &s = g_settings;
   if (s.rot != before.rot) uiSetRotation(s.rot);
-  if (s.dim != before.dim || s.brightness != before.brightness) {
-    dimmed = false;
-    lastActivityMs = millis();
-    uiSetBrightness(s.brightness);
+  if (s.dim != before.dim || s.off != before.off || s.brightness != before.brightness) {
+    screenLevel = 255;   // apply the new brightness even if the level stays the same
+    wake();
   }
   settingsSave();
   protocolSendSettings();
@@ -260,6 +290,7 @@ static void applySettings(const Settings &before) {
 void loop() {
   Requests req;
   protocolPoll(req);
+  webuiLoop(req);
   portalLoop();
   if (req.setup == 1) openSetup();
   else if (req.setup == 0) closeSetup();
@@ -278,7 +309,7 @@ void loop() {
 
   LedInput led;
   for (int i = 0; i < g_printerCount; i++)
-    if (g_printers[i].fresh() && g_printers[i].awaiting) led.awaiting = true;
+    if (g_printers[i].alert) led.awaiting++;
   led.offline = netSettings().configured() && !bbReachable();
   led.dimmed = dimmed;
   ledTick(led);

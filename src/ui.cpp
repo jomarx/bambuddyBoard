@@ -188,6 +188,17 @@ static void drawTile(int i) {
   const uint16_t bg = clearMe ? (p.clearing ? C_DIM : C_AMBER) : C_TRACK;
   const uint16_t fg = clearMe ? C_BG : C_TEXT;
   g.rrect(x, y, w, h, 6, bg);
+  if (p.alert && !clearMe) {   // latched alert, nothing to clear any more: an amber tile to dismiss
+    g.rrect(x, y, w, h, 6, C_AMBER);
+    char nm[sizeof p.name + 3];
+    strlcpy(nm, p.name, sizeof nm);
+    fitText(nm, sizeof nm, 2, w - 12);
+    g.text(nm, x + 6, y + 4, 2, C_BG, C_AMBER);
+    const bool room = h >= 74;
+    g.text(fresh ? "cleared" : "no status", x + w / 2, y + (room ? h / 2 + 2 : h / 2 + 8), room ? 4 : 2, C_BG, C_AMBER, MC_DATUM);
+    if (room) g.text("tap to dismiss", x + w / 2, y + h - 14, 2, C_BG, C_AMBER, MC_DATUM);
+    return;
+  }
 
   char name[sizeof p.name + 3];
   strlcpy(name, p.name, sizeof name);
@@ -338,6 +349,10 @@ static void drawSetup() {
 // ---------- public ----------
 
 void uiBegin() {
+  tft.init();
+  // PWM on the backlight only after tft.init(): init sets TFT_BL as a plain output (pinMode +
+  // digitalWrite), which takes the pin away from the PWM channel, so brightness, dim and
+  // screen off would all do nothing.
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
   ledcAttach(TFT_BL, 5000, 8);
 #else
@@ -346,7 +361,6 @@ void uiBegin() {
 #endif
   uiSetBrightness(g_settings.brightness);
 
-  tft.init();
   uiSetRotation(g_settings.rot);  // also allocates the sprite
 
 #ifdef BOOT_SELFTEST

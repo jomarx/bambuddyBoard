@@ -42,8 +42,14 @@ node tools/fake_bambuddy.js 8000               # fake Bambuddy, 5 printers, stdi
   and restarts.
 - `ui.cpp`: band sprite (76.8 KB, two halves per frame), views Printers / Network / Setup. Tile grid
   adapts to the count and rotation (`gridShape`). The result banner replaces the nav bar for 4 s.
-- `settings.cpp`: NVS namespace `bbb` (brightness, rot, dim, led, ledlvl). A new setting goes in
-  `Settings` (`model.h`), `applyConfig`/`protocolSendSettings` (`protocol.cpp`) and `settings.cpp`.
+- `webui.cpp`: settings page on port 80 at the board's station IP (display/LED fields only, through
+  `protocolApplyConfig`, so USB and the page share one path). Changes only by JSON POST with Host = the
+  board's IP (no CSRF, no DNS rebinding). Stopped while setup is open, since the portal has port 80 then.
+- Screen: dim after `dim` s, off after `off` s idle (`setScreenLevel` in main.cpp); a latched alert keeps
+  it at dimmed. Each printer's `alert` latches when it starts awaiting and only a tap ends it (a clear
+  that went through, or a dismiss when there's nothing to clear); the LED blinks per alert.
+- `settings.cpp`: NVS namespace `bbb` (brightness, rot, dim, off, led, ledlvl). A new setting goes in
+  `Settings` (`model.h`), `protocolApplyConfig`/`protocolSendSettings` (`protocol.cpp`), `settings.cpp`, and the page (`webui.cpp`).
 
 ## Bambuddy API (checked against the live server 2026-11-27)
 
@@ -66,7 +72,8 @@ node tools/fake_bambuddy.js 8000               # fake Bambuddy, 5 printers, stdi
 
 ## Status (0.1.0)
 
-Flashed 2026-11-27 (the CH340 was COM8). Set up from a phone through the setup network (fixed IP 192.168.68.200), polls all five printers on the live Bambuddy, and a tap on A1 MINI JOM's amber tile cleared its plate (banner CLEARED). Not yet tried: the fake's failure cases (4xx/429/timeouts), landscape, the e32n28t env.
+Flashed 2026-11-27 (the CH340 was COM8). Set up from a phone through the setup network (fixed IP 192.168.68.200), polls all five printers on the live Bambuddy, and a tap on A1 MINI JOM's amber tile cleared its plate (banner CLEARED). Rotation 3 (landscape) checked on the glass. Settings page tested from the PC (load, save, 415 on a form post,
+403 on a foreign Host). Prints started outside the queue never set awaiting_plate_clear. Not yet tried: the fake's failure cases (4xx/429/timeouts), landscape, the e32n28t env, the LED blinks and screen-off on the glass.
 
 ## Build notes (Windows)
 

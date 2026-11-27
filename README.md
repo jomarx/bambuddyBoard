@@ -14,12 +14,21 @@ Forked from claudeBoard (the Claude usage meter on the same board).
   turns amber and says "Clear plate". Only that tile does anything when tapped.
 - **Network**: Wi-Fi, signal, the board's IP (DHCP or fixed), Bambuddy's address, the last HTTP reply,
   whether an API key is set, firmware, free memory.
-- The back LED pulses amber while any plate waits, flashes green when a clear went through and red
-  when it failed, and breathes dim blue while Bambuddy can't be reached.
+- The back LED blinks amber at full brightness when a plate needs clearing: a fast burst first, then
+  one blink per waiting printer and a pause. It keeps blinking until that printer's tile is tapped, even
+  if the status goes stale or the plate is cleared from Bambuddy's page (the tile then stays amber and
+  says "cleared" or "no status", and a tap dismisses it). A clear that went through blinks green three
+  times; a failed one blinks red and the alert stays. A dim blue pulse means Bambuddy can't be reached.
 
 A tap's result shows in a banner along the bottom for 4 seconds: `CLEARED`, the HTTP status Bambuddy
 answered with, or why the board didn't send anything ("nothing to clear", "no status, not sent",
 "just sent, wait 5 s", "too many, wait a minute").
+
+## Prints started outside Bambuddy's queue
+
+Bambuddy only asks for a plate clear after a job it dispatched from its queue. A print started from Bambu
+Studio or the printer's own screen finishes as FINISH with awaiting_plate_clear false (checked
+2026-11-27), so its tile just says finished: no amber tile, no LED, and nothing to clear from the board.
 
 ## Safety rules
 
@@ -30,6 +39,17 @@ answered with, or why the board didn't send anything ("nothing to clear", "no st
 - When the screen is dimmed, the first touch only wakes it.
 - The printer list is read with a JSON filter: only id and name are kept. The list also carries each
   printer's access code, which never reaches the board's memory or screen.
+
+## Settings page
+
+Once the board is on your network, open http://<board IP>/ (the Network screen shows the IP) from a
+phone or PC: brightness, screen orientation, dim after, screen off after, the LED and its level, plus a
+list of the printers. Changes save on the board as you make them. Wi-Fi and Bambuddy settings aren't
+on this page; they stay in the setup network below, so no password goes over your home network. Anyone
+on your network can open the page: it only changes display settings.
+
+The screen dims after 2 minutes without a touch and turns off after 10 (it stays dimmed while a plate
+waits). The first touch on a dimmed or dark screen only wakes it.
 
 ## Setup
 
@@ -44,7 +64,7 @@ From a PC over USB (115200 baud, one JSON message per line; see `src/protocol.h`
 {"type":"wifi","ssid":"MyWifi","pass":"...","host":"192.168.1.20","port":8000}
 {"type":"net"}
 {"type":"printers"}
-{"type":"cfg","rot":3,"brightness":120,"dim":120,"led":"status","ledlvl":60}
+{"type":"cfg","rot":3,"brightness":120,"dim":120,"off":600,"led":"status","ledlvl":60}
 ```
 
 ## Build

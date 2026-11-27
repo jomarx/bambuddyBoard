@@ -13,6 +13,7 @@ void settingsLoad() {
     s.brightness = prefs.getUChar("bright", s.brightness);
     s.rot = prefs.getUChar("rot", s.rot) & 3;
     s.dim = prefs.getUShort("dim", s.dim);
+    s.off = prefs.getUShort("off", s.off);
     uint8_t led = prefs.getUChar("led", (uint8_t)s.led);
     s.led = led < LED_MODES ? (LedMode)led : LedMode::Status;
     s.ledLevel = prefs.getUChar("ledlvl", s.ledLevel);
@@ -30,6 +31,7 @@ void settingsSave() {
   prefs.putUChar("bright", s.brightness);
   prefs.putUChar("rot", s.rot);
   prefs.putUShort("dim", s.dim);
+  prefs.putUShort("off", s.off);
   prefs.putUChar("led", (uint8_t)s.led);
   prefs.putUChar("ledlvl", s.ledLevel);
   prefs.end();

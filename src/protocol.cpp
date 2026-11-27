@@ -21,8 +21,8 @@ void protocolSendHello() {
 
 void protocolSendSettings() {
   const Settings &s = g_settings;
-  Serial.printf("{\"type\":\"cfg\",\"brightness\":%u,\"rot\":%u,\"dim\":%u,\"led\":\"%s\",\"ledlvl\":%u}\n",
-                s.brightness, s.rot, s.dim, LED_NAMES[(int)s.led], s.ledLevel);
+  Serial.printf("{\"type\":\"cfg\",\"brightness\":%u,\"rot\":%u,\"dim\":%u,\"off\":%u,\"led\":\"%s\",\"ledlvl\":%u}\n",
+                s.brightness, s.rot, s.dim, s.off, LED_NAMES[(int)s.led], s.ledLevel);
 }
 
 static void sendErr(const char *msg) {
@@ -129,13 +129,14 @@ static void applyWifi(JsonObjectConst d) {
   portalRestartSoon();
 }
 
-static void applyConfig(JsonObjectConst d, Requests &req) {
+void protocolApplyConfig(JsonObjectConst d, Requests &req) {
   if (!req.config) req.before = g_settings;
   req.config = true;
   Settings &s = g_settings;
   if (d["brightness"].is<int>()) s.brightness = constrain(d["brightness"].as<int>(), 4, 255);
   if (d["rot"].is<int>()) s.rot = d["rot"].as<int>() & 3;
   if (d["dim"].is<int>()) s.dim = constrain(d["dim"].as<int>(), 0, 3600);
+  if (d["off"].is<int>()) s.off = constrain(d["off"].as<int>(), 0, 36000);
   if (d["ledlvl"].is<int>()) s.ledLevel = constrain(d["ledlvl"].as<int>(), 0, 255);
   if (d["led"].is<const char *>()) {
     for (int i = 0; i < LED_MODES; i++)
@@ -149,7 +150,7 @@ static void handleLine(const char *line, Requests &req) {
   const char *type = doc["type"] | "";
   if (!strcmp(type, "hello")) { protocolSendHello(); protocolSendSettings(); return; }
   if (!strcmp(type, "ping")) { Serial.println("{\"type\":\"pong\"}"); return; }
-  if (!strcmp(type, "cfg")) { applyConfig(doc.as<JsonObjectConst>(), req); return; }
+  if (!strcmp(type, "cfg")) { protocolApplyConfig(doc.as<JsonObjectConst>(), req); return; }
   if (!strcmp(type, "wifi")) { applyWifi(doc.as<JsonObjectConst>()); return; }
   if (!strcmp(type, "net")) { protocolSendNet(); return; }
   if (!strcmp(type, "printers")) { sendPrinters(); return; }

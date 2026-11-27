@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #include "model.h"
+#include <ArduinoJson.h>
 
 // Newline-delimited JSON over USB serial (CH340), 115200 8N1. Only for setting the board up
 // from a PC and for watching it; the board needs nothing on the PC to run.
@@ -8,9 +9,11 @@
 // Host -> device
 //   {"type":"hello"}                                   -> hello
 //   {"type":"ping"}                                    -> {"type":"pong"}
-//   {"type":"cfg","brightness":200,"rot":0,"dim":120,"led":"status","ledlvl":60}
+//   {"type":"cfg","brightness":200,"rot":0,"dim":120,"off":600,"led":"status","ledlvl":60}
 //       -> cfg. Every field optional; {"type":"cfg"} alone asks. rot: 0 portrait,
-//       1 landscape, 2/3 flipped; dim: idle seconds (0 never); led: "off" | "status".
+//       1 landscape, 2/3 flipped; dim: idle seconds before dimming (0 never); off: idle
+//       seconds before the screen turns off (0 never; not while an alert is up);
+//       led: "off" | "status".
 //   {"type":"wifi","ssid":"...","pass":"...","host":"192.168.1.20","port":8000,"key":"...",
 //    "ip":"","gw":"","mask":"","dns":""}
 //       -> stores the Wi-Fi network, Bambuddy's address, the optional API key and the board's
@@ -41,6 +44,9 @@ struct Requests {
 
 void protocolBegin();
 void protocolPoll(Requests &req);
+// A cfg message's fields into g_settings (USB, or the settings page in webui.cpp); main.cpp
+// applies the side effects and saves.
+void protocolApplyConfig(JsonObjectConst d, Requests &req);
 void protocolSendHello();
 void protocolSendSettings();
 void protocolSendNet();

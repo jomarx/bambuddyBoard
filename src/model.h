@@ -12,11 +12,12 @@ struct Settings {
   uint8_t brightness = 200;
   uint8_t rot = 0;          // display rotation, 0 portrait, 1 landscape, 2/3 flipped
   uint16_t dim = 120;       // seconds idle before dimming, 0 = never
+  uint16_t off = 600;       // seconds idle before the screen turns off, 0 = never (not while an alert is up)
   LedMode led = LedMode::Status;
   uint8_t ledLevel = 60;    // LED brightness, 0-255
 
   bool operator==(const Settings &o) const {
-    return brightness == o.brightness && rot == o.rot && dim == o.dim && led == o.led &&
+    return brightness == o.brightness && rot == o.rot && dim == o.dim && off == o.off && led == o.led &&
            ledLevel == o.ledLevel;
   }
   bool operator!=(const Settings &o) const { return !(*this == o); }
@@ -41,6 +42,8 @@ struct Printer {
   int8_t progress = -1;      // %, -1 unknown
   int16_t remaining = -1;    // minutes, -1 unknown
   bool clearing = false;     // a clear was asked for and its result has not come back
+  bool alert = false;        // latched when it starts awaiting; only a tap on its tile ends it
+                             // (a clear from the board that went through, or a dismiss)
 
   bool fresh() const { return have && millis() - atMs < STATUS_FRESH_MS; }
 };
