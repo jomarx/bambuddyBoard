@@ -34,13 +34,16 @@ node tools/fake_bambuddy.js 8000               # fake Bambuddy, 5 printers, stdi
 - Polling: the list (`GET /api/v1/printers/`, trailing slash required, filtered to id/name because it
   also carries access codes) at start and every 5 min; one printer's status every 1.5 s, round robin.
   `useHTTP10(true)` so replies are never chunked and ArduinoJson reads the stream directly.
+  The queue (`GET /api/v1/queue/?status=pending,printing`, ~1.8 KB a job, filtered) every 20 s and 4 s
+  after a good clear. It doesn't fit a `BbResult`, so the task fills a `QueueSnap` under a spinlock and
+  posts a `BbKind::Queue` result; main.cpp copies it into `g_queue` (`bbQueueCopy`). Read only.
 - `net.cpp`: station only, DHCP unless a fixed IP is stored; NVS namespace `bbnet` holds `NetSettings`
   (ssid, pass, host, port, API key, optional ip/gw/mask/dns). Password and key never leave the board.
   Wi-Fi loss is left to auto-reconnect: the board never restarts by itself (that would reset the limits).
 - `portal.cpp`: BOOT held 5 s, USB `setup`, or nothing stored opens AP `bambuddyBoard-XXXX` with a form
   at 192.168.4.1; the Bambuddy task is paused while it's open. Saving (or a USB `wifi` message) stores
   and restarts.
-- `ui.cpp`: band sprite (76.8 KB, two halves per frame), views Printers / Network / Setup. Tile grid
+- `ui.cpp`: band sprite (76.8 KB, two halves per frame), views Printers / Queue / Network / Setup. Tile grid
   adapts to the count and rotation (`gridShape`). The result banner replaces the nav bar for 4 s.
 - `webui.cpp`: settings page on port 80 at the board's station IP (display/LED fields only, through
   `protocolApplyConfig`, so USB and the page share one path). Changes only by JSON POST with Host = the
@@ -58,6 +61,9 @@ node tools/fake_bambuddy.js 8000               # fake Bambuddy, 5 printers, stdi
 - `GET /api/v1/printers/{id}/status` is 2.4-4.2 KB: state (RUNNING, PREPARE, SLICING, PAUSE, FINISH,
   FAILED, IDLE), connected, progress, remaining_time (minutes), awaiting_plate_clear, ...
 - `POST /api/v1/printers/{id}/clear-plate` (empty body): worked from the board on printer 4 on 2026-11-27; FINISH + awaiting went to RUNNING and the next queued job started. Reply body not captured yet.
+- `GET /api/v1/queue/` keeps every job ever (648 on 2026-11-27); `status` takes a comma list
+  (pending, printing, completed, failed, skipped, cancelled). `printer_id` null means any printer of
+  `target_model`. The 4 printing jobs that day came back as 7 KB.
 - Settings: require_plate_clear = true on this install.
 
 ## Hardware facts (from https://www.lcdwiki.com/2.8inch_ESP32-32E-7789)
@@ -73,7 +79,7 @@ node tools/fake_bambuddy.js 8000               # fake Bambuddy, 5 printers, stdi
 ## Status (0.1.0)
 
 Flashed 2026-11-27 (the CH340 was COM8). Set up from a phone through the setup network (fixed IP 192.168.68.200), polls all five printers on the live Bambuddy, and a tap on A1 MINI JOM's amber tile cleared its plate (banner CLEARED). Rotation 3 (landscape) checked on the glass. Settings page tested from the PC (load, save, 415 on a form post,
-403 on a foreign Host). Prints started outside the queue never set awaiting_plate_clear. Not yet tried: the fake's failure cases (4xx/429/timeouts), landscape, the e32n28t env, the LED blinks and screen-off on the glass.
+403 on a foreign Host). Prints started outside the queue never set awaiting_plate_clear. Queue page (2026-11-27): the board fetched the live queue (4 printing) per /api/state; its layout, pending jobs and paging not yet seen on the glass (`tools/fake_bambuddy.js` has a queue with pending, unassigned, manual and scheduled jobs, and `queue N` for paging). Not yet tried: the fake's failure cases (4xx/429/timeouts), landscape, the e32n28t env, the LED blinks and screen-off on the glass.
 
 ## Build notes (Windows)
 

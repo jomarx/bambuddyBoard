@@ -18,6 +18,7 @@ Settings g_settings;
 Printer g_printers[MAX_PRINTERS];
 uint8_t g_printerCount = 0;
 UiState g_ui;
+QueueSnap g_queue;
 
 static View page = View::Printers;   // the pageable screen underneath the setup overlay
 static View shown = View::Printers;  // what is on the glass right now
@@ -150,6 +151,11 @@ static void pollBambuddy() {
       case BbKind::Status: applyStatus(r); break;
       case BbKind::Clear: applyClear(r); break;
       case BbKind::Link: dirty = true; break;
+      case BbKind::Queue:
+        bbQueueCopy(g_queue);
+        if (g_ui.queueFirst >= g_queue.count) g_ui.queueFirst = 0;   // the queue got shorter
+        if (shown == View::Queue || shown == View::Network) dirty = true;
+        break;
     }
   }
 }
@@ -195,6 +201,13 @@ static void handleTap(int x, int y) {
       dirty = true;
       break;
     case Hit::Printer: tapPrinter(h.index); break;
+    case Hit::QueueList: {   // the next screenful, back to the top after the last
+      const int rows = uiQueueRows();
+      const int next = g_ui.queueFirst + rows;
+      g_ui.queueFirst = next < g_queue.count ? next : 0;
+      dirty = true;
+      break;
+    }
     default: break;
   }
 }

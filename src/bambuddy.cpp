@@ -4,12 +4,15 @@
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <ArduinoJson.h>
+#include <algorithm>
 
 static const uint32_t STATUS_EVERY_MS = 1500;      // one printer per tick, round robin
 static const uint32_t RELIST_EVERY_MS = 300000;    // pick up added or renamed printers
 static const uint32_t COOLDOWN_MS = 5000;          // per printer, between clear POSTs
 static const uint8_t POSTS_PER_MIN = 8;            // Bambuddy's own limit is 10
 static const uint32_t FRESH_FOR_POST_MS = 3000;    // older than this: GET it again first
+static const uint32_t QUEUE_EVERY_MS = 20000;
+static uint32_t nextQueue = 0;                     // a clear brings it forward
 
 struct Intent {
   int8_t slot;
@@ -163,6 +166,104 @@ static bool fetchStatus(uint8_t slot) {
   return r.ok;
 }
 
+// ---------- the queue ----------
+
+static QueueSnap queueShared;                         // what bbQueueCopy hands out
+static portMUX_TYPE queueLock = portMUX_INITIALIZER_UNLOCKED;
+static QueueSnap queueWork;                           // the task fills this one
+
+void bbQueueCopy(QueueSnap &out) {
+  portENTER_CRITICAL(&queueLock);
+  out = queueShared;
+  portEXIT_CRITICAL(&queueLock);
+}
+
+static uint16_t hexColor(const char *s, bool &ok) {
+  ok = s && s[0] == '#' && strlen(s) >= 7;
+  if (!ok) return 0;
+  const uint32_t v = strtoul(s + 1, nullptr, 16) >> (strlen(s) >= 9 ? 8 : 0);   // #RRGGBB or #RRGGBBAA
+  const uint8_t r = v >> 16, g = v >> 8, b = v;
+  return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
+}
+
+// The file name without its slicer suffix.
+static void jobName(char *dst, size_t n, const char *archive, const char *library) {
+  copyAscii(dst, n, archive && archive[0] ? archive : library && library[0] ? library : "?");
+  for (const char *suffix : {".gcode.3mf", ".3mf", ".gcode"}) {
+    const size_t l = strlen(dst), sl = strlen(suffix);
+    if (l > sl && !strcasecmp(dst + l - sl, suffix)) { dst[l - sl] = 0; break; }
+  }
+}
+
+static void fetchQueue() {
+  WiFiClient c;
+  HTTPClient h;
+  QueueSnap &q = queueWork;
+  q.ok = false;
+  q.total = 0;
+  q.count = 0;
+  int http = -1;
+  if (begin(h, c, "/api/v1/queue/?status=pending,printing")) {
+    http = h.GET();
+    note(http);
+    if (http == 200) {
+      // About 2 KB a job, nearly all of it settings the board has no use for.
+      JsonDocument filter;
+      JsonObject e = filter.add<JsonObject>();
+      for (const char *k : {"printer_id", "printer_name", "target_model", "status", "position", "archive_name",
+                            "library_file_name", "print_time_seconds", "filament_color", "scheduled_time", "manual_start"})
+        e[k] = true;
+      JsonDocument doc;
+      if (!deserializeJson(doc, h.getStream(), DeserializationOption::Filter(filter)) && doc.is<JsonArray>()) {
+        // Printing first, then pending by position; the rest are counted but not kept.
+        for (int pass = 0; pass < 2; pass++) {
+          const size_t from = q.count;
+          for (JsonObject j : doc.as<JsonArray>()) {
+            const bool printing = !strcmp(j["status"] | "", "printing");
+            if (pass == 0) q.total++;
+            if (printing != (pass == 0)) continue;
+            if (q.count >= MAX_QUEUE) continue;
+            QueueJob &o = q.jobs[q.count++];
+            o = QueueJob();
+            o.printing = printing;
+            o.printerId = j["printer_id"].is<int>() ? j["printer_id"].as<int>() : -1;
+            if (o.printerId >= 0) copyAscii(o.printer, sizeof o.printer, j["printer_name"] | "?");
+            else {
+              char m[40];
+              snprintf(m, sizeof m, "any %s", j["target_model"] | "printer");
+              copyAscii(o.printer, sizeof o.printer, m);
+            }
+            jobName(o.name, sizeof o.name, j["archive_name"] | "", j["library_file_name"] | "");
+            o.position = j["position"] | 0;
+            o.seconds = j["print_time_seconds"].is<float>() ? (int32_t)j["print_time_seconds"].as<float>() : -1;
+            o.manual = j["manual_start"] | false;
+            o.scheduled = !j["scheduled_time"].isNull();
+            o.color = hexColor(j["filament_color"] | "", o.hasColor);
+          }
+          if (pass == 1)   // pending in queue order
+            std::sort(q.jobs + from, q.jobs + q.count,
+                      [](const QueueJob &a, const QueueJob &b) { return a.position < b.position; });
+        }
+        q.ok = true;
+      }
+    }
+    h.end();
+  }
+  portENTER_CRITICAL(&queueLock);
+  if (q.ok) {
+    q.have = true;
+    queueShared = q;
+  } else {
+    queueShared.ok = false;   // keep the last good list, marked old
+  }
+  portEXIT_CRITICAL(&queueLock);
+  BbResult r;
+  r.kind = BbKind::Queue;
+  r.ok = q.ok;
+  r.http = http;
+  post(r);
+}
+
 static bool budgetLeft() {
   const uint32_t oldest = postTimes[postCursor];
   return !oldest || millis() - oldest >= 60000;
@@ -231,6 +332,7 @@ static void clearPlate(const Intent &in) {
   h.end();
   post(r);
   fetchStatus(in.slot);   // the tile shows the new state right away
+  if (r.ok) nextQueue = millis() + 4000;   // the next job moves from pending to printing
 }
 
 static void task(void *) {
@@ -269,6 +371,11 @@ static void task(void *) {
         listedAt = millis();
         if (rr >= count) rr = 0;
       }
+      continue;
+    }
+    if (listed && (int32_t)(now - nextQueue) >= 0) {
+      fetchQueue();
+      nextQueue = millis() + QUEUE_EVERY_MS;
       continue;
     }
     if (listed && count && (int32_t)(now - nextStatus) >= 0) {

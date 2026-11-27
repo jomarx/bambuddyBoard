@@ -17,8 +17,9 @@
 //   GET  /api/v1/printers/{id}/status      -> state, connected, awaiting_plate_clear,
 //                                             progress, remaining_time (minutes)
 //   POST /api/v1/printers/{id}/clear-plate
+//   GET  /api/v1/queue/?status=pending,printing    (every 20 s; bbQueueCopy) -> the queued jobs
 
-enum class BbKind : uint8_t { List, Status, Clear, Link };
+enum class BbKind : uint8_t { List, Status, Clear, Link, Queue };
 
 struct BbResult {
   BbKind kind;
@@ -38,7 +39,35 @@ struct BbResult {
   char names[8][20] = {};
 };
 
-void bbBegin();                      // starts the task (call after Wi-Fi setup)
+// ---------- the print queue (read only: the board never changes it) ----------
+
+#define MAX_QUEUE 16
+
+struct QueueJob {
+  int16_t printerId = -1;    // -1: not assigned yet (any printer of the target model)
+  char printer[20] = "";     // the printer's name, or "any <model>"
+  char name[48] = "";        // the file, without .gcode.3mf
+  bool printing = false;     // else pending
+  bool manual = false;       // waits for a manual start
+  bool scheduled = false;    // has a start time
+  int16_t position = 0;
+  int32_t seconds = -1;      // the sliced print time, -1 unknown
+  bool hasColor = false;
+  uint16_t color = 0;        // the filament colour, RGB565
+};
+
+struct QueueSnap {
+  bool ok = false;           // the last answer was good
+  bool have = false;         // at least one good answer since boot
+  uint16_t total = 0;        // jobs in Bambuddy's answer (more than MAX_QUEUE are left out)
+  uint8_t count = 0;
+  QueueJob jobs[MAX_QUEUE];  // printing first, then pending by position
+};
+
+// Copies the latest queue answer; a BbKind::Queue result says a new one arrived.
+void bbQueueCopy(QueueSnap &out);
+
+void bbBegin();                    // starts the task (call after Wi-Fi setup)
 void bbPause(bool paused);           // setup mode: no requests while the radio is the AP
 bool bbRequestClear(int slot);       // false if the intent queue is full
 bool bbPoll(BbResult &out);          // one result, false when none is waiting

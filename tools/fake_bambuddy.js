@@ -13,6 +13,7 @@
 //   bare N       printer N's next good clear-plate answers 200 with an empty body (no success field)
 //   slow         the next status answer takes 6 s (longer than the board's timeout)
 //   list         print the printers
+//   queue N      add N pending jobs to the queue (for paging); "queue 0" empties it
 // Like Bambuddy, clear-plate is limited to 10 a minute (429 after that), and a printer
 // that is not awaiting a clear answers 400.
 
@@ -35,6 +36,21 @@ const printers = [1, 2, 3, 4, 5].map((id) => ({
   failNext: 0,
   bareNext: false,
 }));
+// The print queue: printer 2's job printing, the rest pending (one unassigned, one manual, one scheduled).
+let queueId = 100;
+const job = (printer_id, status, name, extra = {}) => ({
+  id: queueId++, printer_id, target_model: printer_id ? null : 'A1 Mini', status, position: queueId - 100,
+  archive_name: null, library_file_name: name + '.gcode.3mf', print_time_seconds: 3600 + queueId * 300,
+  filament_color: ['#2850E0', '#000000', '#FFFFFF', '#E04040'][queueId % 4], scheduled_time: null, manual_start: false, ...extra,
+});
+const queue = [
+  job(2, 'printing', 'Benchy PLA'),
+  job(1, 'pending', 'Cable clips x20 PETG'),
+  job(null, 'pending', 'Seatbelt Cover 2mm thickness 2pc JX-0001 A1 mini PETG'),
+  job(4, 'pending', 'Hook', { manual_start: true }),
+  job(5, 'pending', 'Spool holder', { scheduled_time: '2026-12-01T08:00:00Z' }),
+  job(1, 'completed', 'old job'),
+];
 let slowNext = false;
 const posts = [];
 let clears = 0;
@@ -98,6 +114,12 @@ http
       console.log(`${t} POST clear-plate ${m[1]} -> ${code}  (${posts.length} in the last minute, ${clears} cleared in all)`);
       return send(res, code, body);
     }
+    if (req.method === 'GET' && req.url.startsWith('/api/v1/queue/')) {
+      const want = (new URL(req.url, 'http://x').searchParams.get('status') || '').split(',').filter(Boolean);
+      const jobs = queue.filter((j) => !want.length || want.includes(j.status));
+      console.log(`${t} GET queue (${jobs.length})`);
+      return send(res, 200, jobs.map((j) => ({ ...j, printer_name: j.printer_id ? find(j.printer_id).name : null, padding: 'x'.repeat(1500) })));
+    }
     console.log(`${t} ${req.method} ${req.url} -> 404`);
     send(res, 404, { detail: 'Not Found' });
   })
@@ -111,6 +133,12 @@ process.stdin.on('data', (chunk) => {
     const p = find(a);
     if (cmd === 'list') printers.forEach((q) => console.log(q.id, q.name, q.state, q.awaiting ? 'AWAITING' : '', q.connected ? '' : 'OFF'));
     else if (cmd === 'slow') slowNext = true;
+    else if (cmd === 'queue') {
+      const n = Number(a || 0);
+      if (!n) queue.length = 0;
+      for (let i = 0; i < n; i++) queue.push(job((i % 5) + 1, 'pending', 'extra job ' + (i + 1)));
+      console.log(`queue: ${queue.length} jobs`);
+    }
     else if (!p) console.log('no printer ' + a);
     else if (cmd === 'await') Object.assign(p, { state: 'FINISH', awaiting: true, progress: 100, remaining: 0, connected: true });
     else if (cmd === 'run') Object.assign(p, { state: 'RUNNING', awaiting: false, progress: Number(b || 10), remaining: 60, connected: true });

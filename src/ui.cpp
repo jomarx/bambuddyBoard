@@ -5,6 +5,7 @@
 #include <TFT_eSPI.h>
 
 TFT_eSPI tft;
+extern QueueSnap g_queue;   // main.cpp's copy of the last queue answer
 
 // The full frame (240x320x16bit = 150 KB) does not fit in one allocation on a
 // plain ESP32, so each frame is drawn twice into a half-height sprite (75 KB):
@@ -38,6 +39,8 @@ struct G {
   void rrect(int x, int y, int w, int h, int r, uint16_t c) { spr.fillRoundRect(x, y - y0, w, h, r, c); }
   void rframe(int x, int y, int w, int h, int r, uint16_t c) { spr.drawRoundRect(x, y - y0, w, h, r, c); }
   void circle(int x, int y, int r, uint16_t c) { spr.fillCircle(x, y - y0, r, c); }
+  void ring(int x, int y, int r, uint16_t c) { spr.drawCircle(x, y - y0, r, c); }
+  void hline(int x, int y, int w, uint16_t c) { spr.drawFastHLine(x, y - y0, w, c); }
   void tri(int x0, int y0_, int x1, int y1, int x2, int y2, uint16_t c) {
     spr.fillTriangle(x0, y0_ - y0, x1, y1 - y0, x2, y2 - y0, c);
   }
@@ -261,6 +264,116 @@ static void drawPrinters() {
   navBar((int)View::Printers);
 }
 
+// ---------- queue ----------
+//
+// Two lines a job: the colour of its filament and the file; under it the printer and where
+// the job is (printing with progress, or waiting and why). Printing first, then pending in
+// Bambuddy's order. A tap on the list shows the next screenful.
+
+static const int ROW_H = 34;
+
+int uiQueueRows() { return max(1, (navTop() - GAP - GRID_TOP) / ROW_H); }
+
+static const Printer *printerById(int id) {
+  for (int i = 0; i < g_printerCount; i++)
+    if (g_printers[i].id == id) return &g_printers[i];
+  return nullptr;
+}
+
+static void fmtSeconds(char *out, size_t n, int32_t s) {
+  if (s < 0) { out[0] = 0; return; }
+  fmtMinutes(out, n, (s + 59) / 60);
+}
+
+static void drawJob(const QueueJob &j, int y) {
+  // The filament colour; a ring around it so black still shows on the dark background.
+  if (j.hasColor) {
+    g.circle(18, y + 10, 5, j.color);
+    g.ring(18, y + 10, 6, C_DIM);
+  } else {
+    g.ring(18, y + 10, 5, C_DIM);
+  }
+  char name[sizeof j.name + 3];
+  strlcpy(name, j.name, sizeof name);
+  fitText(name, sizeof name, 2, W - 30 - 12);
+  g.text(name, 30, y + 2, 2, C_TEXT, C_BG);
+
+  // Line two: where it stands on the right, the printer in what room is left.
+  char right[32] = "";
+  uint16_t rc = C_MUTED;
+  const Printer *p = j.printerId >= 0 ? printerById(j.printerId) : nullptr;
+  int pct = -1;
+  if (j.printing) {
+    rc = C_BAMBU;
+    if (p && p->fresh() && busy(*p) && p->progress >= 0) {
+      char left[12];
+      fmtMinutes(left, sizeof left, p->remaining);
+      pct = p->progress;
+      if (!strcmp(p->state, "PAUSE")) { rc = C_AMBER; snprintf(right, sizeof right, "paused %d%%", pct); }
+      else if (left[0]) snprintf(right, sizeof right, "%d%%  %s left", pct, left);
+      else snprintf(right, sizeof right, "%d%%", pct);
+    } else {
+      strlcpy(right, "printing", sizeof right);
+    }
+  } else if (p && p->fresh() && p->awaiting) {
+    rc = C_AMBER;
+    strlcpy(right, "plate to clear", sizeof right);
+  } else if (j.manual) {
+    strlcpy(right, "manual start", sizeof right);
+  } else if (j.scheduled) {
+    strlcpy(right, "scheduled", sizeof right);
+  } else {
+    char t[12];
+    fmtSeconds(t, sizeof t, j.seconds);
+    if (t[0]) snprintf(right, sizeof right, "waiting, %s", t);
+    else strlcpy(right, "waiting", sizeof right);
+  }
+  const int rw = g.width(right, 2);
+  g.text(right, W - 12, y + 17, 2, rc, C_BG, TR_DATUM);
+  char pr[sizeof j.printer + 3];
+  strlcpy(pr, j.printer, sizeof pr);
+  fitText(pr, sizeof pr, 2, W - 30 - 12 - rw - 10);
+  g.text(pr, 30, y + 17, 2, C_MUTED, C_BG);
+  if (pct >= 0) bar(30, y + ROW_H - 2, W - 30 - 12, 2, pct, rc, C_TRACK);
+}
+
+static void drawQueue() {
+  g.fill(C_BG);
+  const QueueSnap &q = g_queue;
+  int printing = 0;
+  for (int i = 0; i < q.count; i++) printing += q.jobs[i].printing;
+  const int rows = uiQueueRows();
+  char h[48];
+  if (!q.have) strlcpy(h, "Queue", sizeof h);
+  else if (q.total > rows)
+    snprintf(h, sizeof h, "Queue %d-%d of %d%s", g_ui.queueFirst + 1, min<int>(g_ui.queueFirst + rows, q.count),
+             q.total, q.ok ? "" : ", old");
+  else snprintf(h, sizeof h, "Queue: %d printing, %d waiting%s", printing, q.total - printing, q.ok ? "" : ", old");
+  header(h);
+
+  if (!q.have) {
+    g.text(bbReachable() ? "Loading the queue" : "No queue yet", W / 2, H / 2 - 40, 4, C_TEXT, C_BG, TC_DATUM);
+    g.text(bbReachable() ? "asking Bambuddy..." : "Bambuddy not answering", W / 2, H / 2, 2, C_MUTED, C_BG, TC_DATUM);
+  } else if (!q.count) {
+    g.text("Queue is empty", W / 2, H / 2 - 40, 4, C_TEXT, C_BG, TC_DATUM);
+    g.text("nothing printing or waiting", W / 2, H / 2, 2, C_MUTED, C_BG, TC_DATUM);
+  } else {
+    const int first = g_ui.queueFirst < q.count ? g_ui.queueFirst : 0;
+    int y = GRID_TOP;
+    for (int i = first; i < q.count && i < first + rows; i++, y += ROW_H) {
+      if (i > first) g.hline(12, y - 2, W - 24, C_TRACK);
+      drawJob(q.jobs[i], y);
+    }
+    // On the last screenful, jobs past what the board keeps.
+    if (first + rows >= q.count && q.total > q.count && y + 16 <= navTop() - GAP) {
+      char more[40];
+      snprintf(more, sizeof more, "+%d more in Bambuddy", q.total - q.count);
+      g.text(more, W / 2, y + 2, 2, C_DIM, C_BG, TC_DATUM);
+    }
+  }
+  navBar((int)View::Queue);
+}
+
 // ---------- network ----------
 
 // One "label ........ value" line; the value shortened to fit.
@@ -417,6 +530,7 @@ void uiRender(View v) {
     switch (v) {
       case View::Setup: drawSetup(); break;
       case View::Network: drawNetwork(); break;
+      case View::Queue: drawQueue(); break;
       default: drawPrinters(); break;
     }
     spr.pushSprite(0, band);
@@ -431,6 +545,10 @@ HitResult uiHitTest(View v, int x, int y) {
   }
   r.kind = navHit(x, y);
   if (r.kind != Hit::None) return r;
+  if (v == View::Queue && y >= GRID_TOP && y < navTop() - GAP) {
+    r.kind = Hit::QueueList;
+    return r;
+  }
   if (v == View::Printers) {
     for (int i = 0; i < g_printerCount; i++) {
       int tx, ty, tw, th;

@@ -5,6 +5,9 @@
 #include <WiFi.h>
 #include <ArduinoJson.h>
 #include "led.h"
+#include "bambuddy.h"
+
+extern QueueSnap g_queue;   // main.cpp
 
 static WebServer *web = nullptr;
 static Requests *pending = nullptr;   // the loop pass's Requests while handleClient runs
@@ -49,6 +52,7 @@ button:active{background:var(--green)}
 <div class="btns"><button data-t="new">Plate waiting</button><button data-t="two">Two waiting</button>
 <button data-t="cleared">Cleared</button><button data-t="failed">Clear failed</button><button data-t="offline">Offline</button></div></div>
 <div class="card" id="printers"></div>
+<div class="card" id="queue"></div>
 <div id="msg"></div>
 </main><script>
 const T=[[0,'Never'],[30,'30 s'],[60,'1 min'],[120,'2 min'],[300,'5 min'],[600,'10 min'],[1800,'30 min'],[3600,'1 hour'],[7200,'2 hours']];
@@ -60,7 +64,9 @@ function show(c){$('brightness').value=c.brightness;$('brightness_v').textConten
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 function printers(list){$('printers').innerHTML=list.length?list.map(p=>'<div class="p"><span>'+esc(p.name)+'</span><span'+
  (p.alert?' class="wait">waiting for a clear':'>'+(p.state?esc(p.state.toLowerCase())+(p.progress>=0&&p.state=='RUNNING'?' '+p.progress+'%':''):'no status'))+'</span></div>').join(''):'<div class="p">no printers yet</div>'}
-async function load(){try{const s=await (await fetch('/api/state')).json();show(s.cfg);printers(s.printers);
+function queue(q){$('queue').innerHTML='<div class="p"><b>Queue</b><span>'+(q.have?q.total+' job'+(q.total==1?'':'s')+(q.ok?'':', old'):'not fetched yet')+'</span></div>'+
+ q.jobs.map(j=>'<div class="p"><span>'+esc(j.name)+'<small>'+esc(j.printer)+'</small></span><span'+(j.printing?' style="color:var(--green)">printing':'>waiting')+'</span></div>').join('')}
+async function load(){try{const s=await (await fetch('/api/state')).json();show(s.cfg);printers(s.printers);queue(s.queue);
  $('sub').textContent='firmware '+s.fw+' · '+s.ip}catch(e){$('sub').textContent='board not answering'}}
 let t=null;
 async function send(o){$('msg').textContent='saving...';try{const r=await fetch('/api/settings',{method:'POST',
@@ -73,7 +79,7 @@ $('led').onchange=()=>send({led:$('led').value});
 for(const b of document.querySelectorAll('[data-t]'))b.onclick=async()=>{$('msg').textContent='testing...';
  try{const r=await fetch('/api/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({led:b.dataset.t})});
  $('msg').textContent=await r.text()}catch(e){$('msg').textContent='board not answering'}};
-load();setInterval(()=>{if(!document.hidden)fetch('/api/state').then(r=>r.json()).then(s=>printers(s.printers)).catch(()=>{})},5000);
+load();setInterval(()=>{if(!document.hidden)fetch('/api/state').then(r=>r.json()).then(s=>{printers(s.printers);queue(s.queue)}).catch(()=>{})},5000);
 </script></body></html>)HTML";
 
 static void sendJson(int code, JsonDocument &d) {
@@ -108,6 +114,18 @@ static void handleState() {
       o["state"] = p.state;
       o["progress"] = p.progress;
     }
+  }
+  JsonObject q = d["queue"].to<JsonObject>();
+  q["have"] = g_queue.have;
+  q["ok"] = g_queue.ok;
+  q["total"] = g_queue.total;
+  JsonArray jobs = q["jobs"].to<JsonArray>();
+  for (int i = 0; i < g_queue.count; i++) {
+    const QueueJob &j = g_queue.jobs[i];
+    JsonObject o = jobs.add<JsonObject>();
+    o["name"] = j.name;
+    o["printer"] = j.printer;
+    o["printing"] = j.printing;
   }
   sendJson(200, d);
 }

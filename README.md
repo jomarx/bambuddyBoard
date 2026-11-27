@@ -12,6 +12,12 @@ Forked from claudeBoard (the Claude usage meter on the same board).
 - **Printers**: up to 8 tiles. A printing tile shows its percent, the time left and a progress bar;
   others say idle, finished, failed, paused or offline. A tile whose printer is awaiting a plate clear
   turns amber and says "Clear plate". Only that tile does anything when tapped.
+- **Queue**: Bambuddy's print queue, read only. Printing jobs first (with the printer's percent, time
+  left and a thin bar), then the waiting ones in queue order (print time, or "manual start",
+  "scheduled", or "plate to clear" when their printer is waiting for one). Each job shows its filament
+  colour and its printer, or "any A1 Mini" when it isn't assigned yet. Refreshed every 20 s and right
+  after a clear. A tap on the list shows the next screenful; the board keeps the first 16 jobs. The
+  settings page lists the queue too.
 - **Network**: Wi-Fi, signal, the board's IP (DHCP or fixed), Bambuddy's address, the last HTTP reply,
   whether an API key is set, firmware, free memory.
 - The back LED blinks amber at full brightness when a plate needs clearing: a fast burst first, then

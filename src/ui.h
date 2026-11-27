@@ -4,8 +4,9 @@
 
 enum class View : uint8_t {
   Printers = 0,   // a tile per printer; a tile awaiting a plate clear clears it on a tap
-  Network = 1,    // Wi-Fi, board IP, Bambuddy, memory
-  PageCount = 2,  // number of pageable screens
+  Queue = 1,      // Bambuddy's print queue: printing, then pending (read only)
+  Network = 2,    // Wi-Fi, board IP, Bambuddy, memory
+  PageCount = 3,  // number of pageable screens
   Setup,          // the setup network is open (portal.cpp)
 };
 
@@ -14,6 +15,7 @@ enum class BannerKind : uint8_t { Ok, Error, Refused };
 
 // Screen state that main.cpp owns and the renderer only reads.
 struct UiState {
+  uint8_t queueFirst = 0;     // the Queue page's first row (a tap on the list moves it on)
   bool banner = false;
   BannerKind bannerKind = BannerKind::Refused;
   char bannerText[48] = "";
@@ -32,6 +34,7 @@ enum class Hit : uint8_t {
   None,
   Prev, Next,     // the nav bar
   Printer,        // a printer tile, index in HitResult
+  QueueList,      // the queue's list: shows the next rows
   Banner,         // the result banner (tap dismisses it)
   SetupCancel,    // Cancel on the setup screen
 };
@@ -41,3 +44,5 @@ struct HitResult {
   int index = -1;
 };
 HitResult uiHitTest(View v, int x, int y);
+// Rows the Queue page fits on one screen (for paging through a long queue).
+int uiQueueRows();
