@@ -41,6 +41,9 @@ struct Printer {
   bool awaiting = false;     // awaiting_plate_clear: the only state a tap acts on
   int8_t progress = -1;      // %, -1 unknown
   int16_t remaining = -1;    // minutes, -1 unknown
+  uint8_t hmsCount = 0;      // the printer's notifications (HMS errors) right now
+  uint8_t hmsSeverity = 0;   // the most severe: 1 fatal, 2 serious, 3 common, 4 info; 0 none
+  char hms[80] = "";         // its text
   bool clearing = false;     // a clear was asked for and its result has not come back
   bool alert = false;        // latched when it starts awaiting; only a tap on its tile ends it
                              // (a clear from the board that went through, or a dismiss)
@@ -49,4 +52,7 @@ struct Printer {
 };
 
 extern Printer g_printers[MAX_PRINTERS];
+// The settings page's "Printer notice" test: until this millis(), the first printer's tile shows a
+// made-up notification (main.cpp applyStatus). 0 = off.
+extern uint32_t g_hmsDemoUntil;
 extern uint8_t g_printerCount;

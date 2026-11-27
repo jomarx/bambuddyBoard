@@ -63,11 +63,12 @@ static bool awaitingLit(uint8_t n) {
 }
 
 static uint32_t testUntil = 0;
-static uint8_t testAwaiting = 0;
+static uint8_t testAwaiting = 0, testHms = 0;
 static bool testOffline = false;
 
-void ledTest(uint8_t awaiting, bool offline, uint32_t ms) {
+void ledTest(uint8_t awaiting, bool offline, uint32_t ms, uint8_t hms) {
   testAwaiting = awaiting;
+  testHms = hms;
   testOffline = offline;
   testUntil = millis() + ms;
 }
@@ -76,6 +77,7 @@ void ledTick(const LedInput &real) {
   LedInput in = real;
   if ((int32_t)(testUntil - millis()) > 0) {
     in.awaiting = max(in.awaiting, testAwaiting);
+    in.hms = max(in.hms, testHms);
     in.offline = in.offline || testOffline;
   }
   const Settings &s = g_settings;
@@ -85,6 +87,11 @@ void ledTick(const LedInput &real) {
   if (since < blinkLen) {   // a burst or a clear's result, over everything else
     const bool lit = since % blinkPeriod < blinkOn;
     output(lit ? blinkRgb[0] : 0, lit ? blinkRgb[1] : 0, lit ? blinkRgb[2] : 0);
+    return;
+  }
+  if (in.hms) {             // a printer needs looking at: before a plate to clear
+    if (awaitingLit(in.hms)) output(255, 0, 0);
+    else output(0, 0, 0);
     return;
   }
   if (in.awaiting) {        // full brightness, dimmed screen or not

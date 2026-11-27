@@ -50,7 +50,7 @@ button:active{background:var(--green)}
 </div>
 <div class="card"><div class="row"><label>Test the LED<small>look at the back of the board</small></label></div>
 <div class="btns"><button data-t="new">Plate waiting</button><button data-t="two">Two waiting</button>
-<button data-t="cleared">Cleared</button><button data-t="failed">Clear failed</button><button data-t="offline">Offline</button></div></div>
+<button data-t="hms">Printer notice</button><button data-t="cleared">Cleared</button><button data-t="failed">Clear failed</button><button data-t="offline">Offline</button></div></div>
 <div class="card" id="printers"></div>
 <div class="card" id="queue"></div>
 <div id="msg"></div>
@@ -62,7 +62,8 @@ function opts(sel,v){sel.innerHTML='';let seen=false;for(const [s,t] of T){const
 function show(c){$('brightness').value=c.brightness;$('brightness_v').textContent=c.brightness;$('rot').value=c.rot;
  opts($('dim'),c.dim);opts($('off'),c.off);$('led').value=c.led;$('ledlvl').value=c.ledlvl;$('ledlvl_v').textContent=c.ledlvl}
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
-function printers(list){$('printers').innerHTML=list.length?list.map(p=>'<div class="p"><span>'+esc(p.name)+'</span><span'+
+function printers(list){$('printers').innerHTML=list.length?list.map(p=>'<div class="p"><span>'+esc(p.name)+
+ (p.hms?'<small style="color:'+(p.hmsSeverity<=2?'#e24b4a':'var(--amber)')+'">'+esc(p.hms)+(p.hmsCount>1?' (+'+(p.hmsCount-1)+' more)':'')+'</small>':'')+'</span><span'+
  (p.alert?' class="wait">waiting for a clear':'>'+(p.state?esc(p.state.toLowerCase())+(p.progress>=0&&p.state=='RUNNING'?' '+p.progress+'%':''):'no status'))+'</span></div>').join(''):'<div class="p">no printers yet</div>'}
 function queue(q){$('queue').innerHTML='<div class="p"><b>Queue</b><span>'+(q.have?q.total+' job'+(q.total==1?'':'s')+(q.ok?'':', old'):'not fetched yet')+'</span></div>'+
  q.jobs.map(j=>'<div class="p"><span>'+esc(j.name)+'<small>'+esc(j.printer)+'</small></span><span'+(j.printing?' style="color:var(--green)">printing':'>waiting')+'</span></div>').join('')}
@@ -113,6 +114,11 @@ static void handleState() {
     if (p.fresh()) {
       o["state"] = p.state;
       o["progress"] = p.progress;
+      if (p.hmsCount) {
+        o["hms"] = p.hms;
+        o["hmsCount"] = p.hmsCount;
+        o["hmsSeverity"] = p.hmsSeverity;
+      }
     }
   }
   JsonObject q = d["queue"].to<JsonObject>();
@@ -176,6 +182,11 @@ static void handleTest() {
   else if (!strcmp(t, "cleared")) ledBlink(0, 255, 60, 3, 150, 150);
   else if (!strcmp(t, "failed")) ledBlink(255, 0, 0, 3, 400, 250);
   else if (!strcmp(t, "offline")) ledTest(0, true, 8000);
+  else if (!strcmp(t, "hms")) {   // the first tile, from its next status (a few seconds)
+    g_hmsDemoUntil = (millis() + 20000) | 1;
+    web->send(200, "text/plain", "a test notice on the first printer's tile for 20 s");
+    return;
+  }
   else { web->send(400, "text/plain", "unknown test"); return; }
   web->send(200, "text/plain", g_settings.led == LedMode::Off ? "LED is off: turn it on above to see the test"
                                                                : "playing on the LED");

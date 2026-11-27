@@ -18,7 +18,7 @@ struct UiState {
   uint8_t queueFirst = 0;     // the Queue page's first row (a tap on the list moves it on)
   bool banner = false;
   BannerKind bannerKind = BannerKind::Refused;
-  char bannerText[48] = "";
+  char bannerText[104] = "";
 };
 extern UiState g_ui;
 

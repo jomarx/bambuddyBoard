@@ -19,6 +19,7 @@ Printer g_printers[MAX_PRINTERS];
 uint8_t g_printerCount = 0;
 UiState g_ui;
 QueueSnap g_queue;
+uint32_t g_hmsDemoUntil = 0;
 
 static View page = View::Printers;   // the pageable screen underneath the setup overlay
 static View shown = View::Printers;  // what is on the glass right now
@@ -115,6 +116,27 @@ static void applyStatus(const BbResult &r) {
   p.awaiting = r.awaiting;
   p.progress = r.progress;
   p.remaining = r.remaining;
+  // The printer's notification; the settings page's test puts a made-up one on the first printer.
+  uint8_t count = r.hmsCount, sev = r.hmsSeverity;
+  const char *text = r.hms;
+  if (r.slot == 0 && g_hmsDemoUntil) {
+    if ((int32_t)(g_hmsDemoUntil - millis()) > 0) {
+      count = 1;
+      sev = 2;
+      text = "TEST: nozzle temperature abnormal, the heater may be faulty";
+    } else {
+      g_hmsDemoUntil = 0;
+    }
+  }
+  // A new or worse one lights the screen and flashes the LED red.
+  const bool newHms = count && sev <= 3 && (!p.hmsCount || sev < p.hmsSeverity || strcmp(text, p.hms));
+  p.hmsCount = count;
+  p.hmsSeverity = sev;
+  strlcpy(p.hms, text, sizeof p.hms);
+  if (newHms) {
+    wake();
+    ledBlink(255, 0, 0, 8, 90, 90);
+  }
   if (p.awaiting && !wasAwaiting && !p.alert) {
     p.alert = true;                          // the LED blinks until the tile is tapped
     wake();                                  // a plate to clear lights the screen
@@ -185,6 +207,14 @@ static void tapPrinter(int i) {
     return;
   }
   if (!p.fresh()) { banner(BannerKind::Refused, p.name, "no status, not sent"); return; }
+  if (!p.awaiting && p.hmsCount) {   // the printer's notification, in full
+    char m[100];
+    if (p.hmsCount > 1) snprintf(m, sizeof m, "%s (+%d more)", p.hms, p.hmsCount - 1);
+    else strlcpy(m, p.hms, sizeof m);
+    banner(p.hmsSeverity <= 2 ? BannerKind::Error : BannerKind::Refused, p.name, m);
+    bannerUntilMs = millis() + 8000;   // longer text, longer on screen
+    return;
+  }
   if (!p.awaiting) { banner(BannerKind::Refused, p.name, "nothing to clear"); return; }
   if (!bbRequestClear(i)) { banner(BannerKind::Refused, p.name, "busy, try again"); return; }
   p.clearing = true;
@@ -322,7 +352,10 @@ void loop() {
 
   LedInput led;
   for (int i = 0; i < g_printerCount; i++)
+  {
     if (g_printers[i].alert) led.awaiting++;
+    if (g_printers[i].fresh() && g_printers[i].hmsCount && g_printers[i].hmsSeverity <= 3) led.hms++;
+  }
   led.offline = netSettings().configured() && !bbReachable();
   led.dimmed = dimmed;
   ledTick(led);

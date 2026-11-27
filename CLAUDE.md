@@ -60,6 +60,10 @@ node tools/fake_bambuddy.js 8000               # fake Bambuddy, 5 printers, stdi
   sends `X-API-Key` when one is stored.
 - `GET /api/v1/printers/{id}/status` is 2.4-4.2 KB: state (RUNNING, PREPARE, SLICING, PAUSE, FINISH,
   FAILED, IDLE), connected, progress, remaining_time (minutes), awaiting_plate_clear, ...
+- Status `hms_errors`: [{code, attr, module, severity, actions, job_id, full_code, description}]. Seen
+  2026-11-27 on printer 5 (a1 jom) while RUNNING: severity 2, "The resonance frequency of the X axis is
+  low. The timing belt may be loose." The board keeps the count and the most severe one's text
+  (`Printer::hms`, 80 chars); `POST .../hms/clear` exists but the board never calls it.
 - `POST /api/v1/printers/{id}/clear-plate` (empty body): worked from the board on printer 4 on 2026-11-27; FINISH + awaiting went to RUNNING and the next queued job started. Reply body not captured yet.
 - `GET /api/v1/queue/` keeps every job ever (648 on 2026-11-27); `status` takes a comma list
   (pending, printing, completed, failed, skipped, cancelled). `printer_id` null means any printer of

@@ -146,6 +146,11 @@ static bool fetchStatus(uint8_t slot) {
     filter["awaiting_plate_clear"] = true;
     filter["progress"] = true;
     filter["remaining_time"] = true;
+    JsonObject hf = filter["hms_errors"].add<JsonObject>();   // applies to every element
+    hf["severity"] = true;
+    hf["description"] = true;
+    hf["full_code"] = true;
+    hf["code"] = true;
     JsonDocument doc;
     if (!deserializeJson(doc, h.getStream(), DeserializationOption::Filter(filter)) && doc.is<JsonObject>()) {
       copyAscii(r.state, sizeof r.state, doc["state"] | "");
@@ -153,6 +158,22 @@ static bool fetchStatus(uint8_t slot) {
       r.awaiting = doc["awaiting_plate_clear"] | false;
       r.progress = doc["progress"].is<float>() ? (int8_t)constrain(doc["progress"].as<float>(), 0.0f, 100.0f) : -1;
       r.remaining = doc["remaining_time"].is<float>() ? (int16_t)doc["remaining_time"].as<float>() : -1;
+      // The most severe notification (lowest level number; unknown levels count as info).
+      for (JsonObject e : doc["hms_errors"].as<JsonArray>()) {
+        if (r.hmsCount < 255) r.hmsCount++;
+        int sev = e["severity"] | 4;
+        if (sev < 1 || sev > 4) sev = 4;
+        if (r.hmsSeverity && sev >= r.hmsSeverity) continue;
+        r.hmsSeverity = sev;
+        const char *d = e["description"] | "";
+        if (d[0]) copyAscii(r.hms, sizeof r.hms, d);
+        else {
+          char m[64];
+          const char *code = e["full_code"] | "";
+          snprintf(m, sizeof m, "HMS %s", code[0] ? code : (e["code"] | "?"));
+          copyAscii(r.hms, sizeof r.hms, m);
+        }
+      }
       r.ok = true;
     }
   }

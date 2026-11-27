@@ -106,16 +106,45 @@ static int navTop() { return H - NAV_H - 2; }       // 290 portrait, 210 landsca
 static int navPrevX() { return 8; }
 static int navNextX() { return W - 8 - NAV_BW; }
 
+// Text longer than one line goes on two: the banner then grows upward over the content.
+static bool bannerTwoLines() { return g_ui.banner && g.width(g_ui.bannerText, 2) > W - 32; }
+static int bannerTop() { return bannerTwoLines() ? navTop() - 18 : navTop(); }
+
 static void navBar(int active) {
   const int y = navTop(), cy = y + NAV_H / 2;
   if (g_ui.banner) {
     const uint16_t bg = g_ui.bannerKind == BannerKind::Ok ? C_OK_BG
                       : g_ui.bannerKind == BannerKind::Error ? C_ERR_BG : C_TRACK;
-    g.rrect(8, y, W - 16, NAV_H, 6, bg);
     char t[sizeof g_ui.bannerText + 3];
     strlcpy(t, g_ui.bannerText, sizeof t);
-    fitText(t, sizeof t, 2, W - 32);
-    g.text(t, W / 2, cy + 1, 2, C_TEXT, bg, MC_DATUM);
+    if (!bannerTwoLines()) {
+      g.rrect(8, y, W - 16, NAV_H, 6, bg);
+      g.text(t, W / 2, cy + 1, 2, C_TEXT, bg, MC_DATUM);
+      return;
+    }
+    const int top = bannerTop();
+    g.rrect(8, top, W - 16, NAV_H + 18, 6, bg);
+    // Break at the last space that keeps line one inside; the rest is shortened to fit.
+    int cut = -1;
+    for (int i = 0; t[i]; i++) {
+      if (t[i] != ' ') continue;
+      t[i] = 0;
+      const bool fits = g.width(t, 2) <= W - 32;
+      t[i] = ' ';
+      if (!fits) break;
+      cut = i;
+    }
+    char second[sizeof t];
+    if (cut < 0) {   // one long word: shorten it
+      fitText(t, sizeof t, 2, W - 32);
+      second[0] = 0;
+    } else {
+      strlcpy(second, t + cut + 1, sizeof second);
+      t[cut] = 0;
+      fitText(second, sizeof second, 2, W - 32);
+    }
+    g.text(t, W / 2, top + 13, 2, C_TEXT, bg, MC_DATUM);
+    g.text(second, W / 2, top + 31, 2, C_TEXT, bg, MC_DATUM);
     return;
   }
   int x = navPrevX();
@@ -132,6 +161,7 @@ static void navBar(int active) {
 }
 
 static Hit navHit(int x, int y) {
+  if (g_ui.banner && y >= bannerTop() - 4) return Hit::Banner;
   if (y < navTop() - 4) return Hit::None;          // a little slack above the buttons
   if (g_ui.banner) return Hit::Banner;
   if (x < navPrevX() + NAV_BW + 12) return Hit::Prev;
@@ -224,6 +254,18 @@ static void drawTile(int i) {
     if (room && !p.clearing) g.text("tap to clear", cx, y + h - 14, 2, fg, bg, MC_DATUM);
     return;
   }
+  // The printer's notification: a frame in its colour and its text along the bottom, in
+  // place of the time left under the percent (tap the tile for all of it).
+  const bool hms = p.hmsCount > 0;
+  const uint16_t hc = p.hmsSeverity <= 2 ? C_RED : p.hmsSeverity == 3 ? C_AMBER : C_MUTED;
+  if (hms) {
+    g.rframe(x, y, w, h, 6, hc);
+    g.rframe(x + 1, y + 1, w - 2, h - 2, 5, hc);
+    char t[sizeof p.hms + 3];
+    strlcpy(t, p.hms, sizeof t);
+    fitText(t, sizeof t, 2, w - 12);
+    g.text(t, x + 6, y + h - 27, 2, hc, bg);
+  }
   uint16_t c;
   const char *word = stateWord(p, c);
   if (busy(p) && p.connected && p.progress >= 0) {
@@ -231,14 +273,19 @@ static void drawTile(int i) {
     snprintf(pct, sizeof pct, "%d%%", p.progress);
     fmtMinutes(left, sizeof left, p.remaining);
     const int ty = y + 22;
+    if (hms && h < 74) {   // no room for both: the notification and the bar
+      bar(x + 6, y + h - 9, w - 12, 4, p.progress, hc, C_BG);
+      return;
+    }
     g.text(pct, x + 6, ty, 4, C_TEXT, bg);
     // The time left beside the percent when it fits, under it otherwise (tall tiles).
     const int pw = g.width(pct, 4);
     if (left[0] && pw + 10 + g.width(left, 2) <= w - 12) g.text(left, x + w - 6, ty + 8, 2, C_MUTED, bg, TR_DATUM);
-    else if (left[0] && h >= 74) g.text(left, x + 6, ty + 28, 2, C_MUTED, bg);
+    else if (left[0] && h >= 74 && !hms) g.text(left, x + 6, ty + 28, 2, C_MUTED, bg);
     bar(x + 6, y + h - 9, w - 12, 4, p.progress, !strcmp(p.state, "PAUSE") ? C_AMBER : C_BAMBU, C_BG);
   } else {
-    g.text(word, cx, y + h / 2 + 6, h >= 74 && g.width(word, 4) <= w - 10 ? 4 : 2, c, bg, MC_DATUM);
+    const int wy = hms ? y + 20 + (h - 44) / 2 : y + h / 2 + 6;   // above the notification line
+    if (!hms || h >= 60) g.text(word, cx, wy, h >= 74 && g.width(word, 4) <= w - 10 ? 4 : 2, c, bg, MC_DATUM);
   }
 }
 

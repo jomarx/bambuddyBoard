@@ -15,7 +15,8 @@
 // Endpoints (base http://host:port, X-API-Key only when a key is set):
 //   GET  /api/v1/printers/                 (trailing slash required) -> id, name
 //   GET  /api/v1/printers/{id}/status      -> state, connected, awaiting_plate_clear,
-//                                             progress, remaining_time (minutes)
+//                                             progress, remaining_time (minutes),
+//                                             hms_errors (the printer's notifications)
 //   POST /api/v1/printers/{id}/clear-plate
 //   GET  /api/v1/queue/?status=pending,printing    (every 20 s; bbQueueCopy) -> the queued jobs
 
@@ -31,6 +32,10 @@ struct BbResult {
   bool connected = false, awaiting = false;
   int8_t progress = -1;
   int16_t remaining = -1;
+  // The printer's own notifications (HMS): how many, and the most severe one
+  uint8_t hmsCount = 0;
+  uint8_t hmsSeverity = 0;   // Bambu's levels: 1 fatal, 2 serious, 3 common, 4 info; 0 none
+  char hms[80] = "";         // its description, or "HMS <code>" when Bambuddy has none
   // Clear: what the banner says ("CLEARED", "HTTP 429", "nothing to clear", ...)
   char msg[28] = "";
   // List
