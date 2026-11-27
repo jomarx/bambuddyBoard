@@ -79,17 +79,21 @@ static void linkState(uint16_t &dot, const char *&label) {
   label = "Bambuddy";
 }
 
-static void header(const char *left) {
+// The title on the left (shortened to fit), then `accent` after it in a brighter colour
+// (never shortened), and the link state on the right.
+static void header(const char *left, const char *accent = nullptr, uint16_t accentColor = C_TEXT) {
   uint16_t dot;
   const char *state;
   linkState(dot, state);
   const int w = g.width(state, 2);
   g.text(state, W - 12, 6, 2, C_TEXT, C_BG, TR_DATUM);
   g.circle(W - 12 - w - 8, 13, 3, dot);
-  char l[32];
+  const int aw = accent ? g.width(accent, 2) + 5 : 0;
+  char l[48];
   strlcpy(l, left, sizeof l);
-  fitText(l, sizeof l, 2, W - 12 - w - 8 - 3 - 8 - 12);
-  g.text(l, 12, 6, 2, C_MUTED, C_BG);
+  fitText(l, sizeof l, 2, W - 12 - w - 8 - 3 - 8 - 12 - aw);
+  const int lw = g.text(l, 12, 6, 2, C_MUTED, C_BG);
+  if (accent) g.text(accent, 12 + lw + 5, 6, 2, accentColor, C_BG);
 }
 
 // ---------- nav bar: [<]  page dots  [>] ----------
@@ -238,9 +242,35 @@ static void drawTile(int i) {
   }
 }
 
+// The printer that will finish first: printing or preparing (not paused), on a fresh status
+// with a time left. nullptr when none.
+static const Printer *nextToFinish() {
+  const Printer *best = nullptr;
+  for (int i = 0; i < g_printerCount; i++) {
+    const Printer &p = g_printers[i];
+    if (!p.fresh() || !p.connected || p.remaining < 0) continue;
+    if (strcmp(p.state, "RUNNING") && strcmp(p.state, "PREPARE")) continue;
+    if (!best || p.remaining < best->remaining) best = &p;
+  }
+  return best;
+}
+
 static void drawPrinters() {
   g.fill(C_BG);
-  header("Printers");
+  const Printer *next = nextToFinish();
+  if (next) {
+    char left[40], t[16];
+    snprintf(left, sizeof left, "Next done: %s", next->name);
+    if (next->remaining == 0) strlcpy(t, "now", sizeof t);
+    else {
+      char m[12];
+      fmtMinutes(m, sizeof m, next->remaining);
+      snprintf(t, sizeof t, "in %s", m);
+    }
+    header(left, t, C_BAMBU);
+  } else {
+    header("Printers");
+  }
   const NetSettings &n = netSettings();
   if (!n.configured()) {
     g.text("Not set up", W / 2, H / 2 - 50, 4, C_TEXT, C_BG, TC_DATUM);

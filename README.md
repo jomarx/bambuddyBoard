@@ -11,7 +11,9 @@ Forked from claudeBoard (the Claude usage meter on the same board).
 
 - **Printers**: up to 8 tiles. A printing tile shows its percent, the time left and a progress bar;
   others say idle, finished, failed, paused or offline. A tile whose printer is awaiting a plate clear
-  turns amber and says "Clear plate". Only that tile does anything when tapped.
+  turns amber and says "Clear plate". Only that tile does anything when tapped. The header names the
+  printer that will finish first and its time left ("Next done: A1 MINI JOM in 12m"; paused printers
+  don't count).
 - **Queue**: Bambuddy's print queue, read only. Printing jobs first (with the printer's percent, time
   left and a thin bar), then the waiting ones in queue order (print time, or "manual start",
   "scheduled", or "plate to clear" when their printer is waiting for one). Each job shows its filament
