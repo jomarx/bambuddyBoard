@@ -29,6 +29,7 @@ select{background:#333;color:var(--text);border:0;border-radius:6px;padding:6px 
 .val{min-width:3.2em;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
 .p{display:flex;justify-content:space-between;padding:4px 0;font-size:14px}
 .wait{color:var(--amber);font-weight:600}
+.ign{padding:2px 8px;font-size:12px;margin-left:4px}
 .btns{display:flex;flex-wrap:wrap;gap:8px;padding-bottom:6px}
 button{background:#333;color:var(--text);border:0;border-radius:6px;padding:8px 12px;font:inherit}
 button:active{background:var(--green)}
@@ -62,8 +63,9 @@ function opts(sel,v){sel.innerHTML='';let seen=false;for(const [s,t] of T){const
 function show(c){$('brightness').value=c.brightness;$('brightness_v').textContent=c.brightness;$('rot').value=c.rot;
  opts($('dim'),c.dim);opts($('off'),c.off);$('led').value=c.led;$('ledlvl').value=c.ledlvl;$('ledlvl_v').textContent=c.ledlvl}
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
-function printers(list){$('printers').innerHTML=list.length?list.map(p=>'<div class="p"><span>'+esc(p.name)+
- (p.hms?'<small style="color:'+(p.hmsSeverity<=2?'#e24b4a':'var(--amber)')+'">'+esc(p.hms)+(p.hmsCount>1?' (+'+(p.hmsCount-1)+' more)':'')+'</small>':'')+'</span><span'+
+function printers(list){$('printers').innerHTML=list.length?list.map((p,i)=>'<div class="p"><span>'+esc(p.name)+
+ (p.hms?'<small style="color:'+(p.hmsIgnored?'var(--muted)':p.hmsSeverity<=2?'#e24b4a':'var(--amber)')+'">'+(p.hmsIgnored?'ignored: ':'')+esc(p.hms)+(p.hmsCount>1?' (+'+(p.hmsCount-1)+' more)':'')+
+ ' <button class="ign" data-i="'+i+'" data-k="'+p.hmsKey+'" data-g="'+(p.hmsIgnored?0:1)+'">'+(p.hmsIgnored?'Show':'Ignore')+'</button></small>':'')+'</span><span'+
  (p.alert?' class="wait">waiting for a clear':'>'+(p.state?esc(p.state.toLowerCase())+(p.progress>=0&&p.state=='RUNNING'?' '+p.progress+'%':''):'no status'))+'</span></div>').join(''):'<div class="p">no printers yet</div>'}
 function queue(q){$('queue').innerHTML='<div class="p"><b>Queue</b><span>'+(q.have?q.total+' job'+(q.total==1?'':'s')+(q.ok?'':', old'):'not fetched yet')+'</span></div>'+
  q.jobs.map(j=>'<div class="p"><span>'+esc(j.name)+'<small>'+esc(j.printer)+'</small></span><span'+(j.printing?' style="color:var(--green)">printing':'>waiting')+'</span></div>').join('')}
@@ -80,6 +82,10 @@ $('led').onchange=()=>send({led:$('led').value});
 for(const b of document.querySelectorAll('[data-t]'))b.onclick=async()=>{$('msg').textContent='testing...';
  try{const r=await fetch('/api/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({led:b.dataset.t})});
  $('msg').textContent=await r.text()}catch(e){$('msg').textContent='board not answering'}};
+$('printers').onclick=async e=>{const b=e.target.closest('.ign');if(!b)return;$('msg').textContent='...';
+ try{const r=await fetch('/api/hms',{method:'POST',headers:{'Content-Type':'application/json'},
+ body:JSON.stringify({slot:+b.dataset.i,key:+b.dataset.k,ignore:b.dataset.g=='1'})});$('msg').textContent=await r.text();
+ const s=await (await fetch('/api/state')).json();printers(s.printers)}catch(e){$('msg').textContent='board not answering'}};
 load();setInterval(()=>{if(!document.hidden)fetch('/api/state').then(r=>r.json()).then(s=>{printers(s.printers);queue(s.queue)}).catch(()=>{})},5000);
 </script></body></html>)HTML";
 
@@ -118,6 +124,8 @@ static void handleState() {
         o["hms"] = p.hms;
         o["hmsCount"] = p.hmsCount;
         o["hmsSeverity"] = p.hmsSeverity;
+        o["hmsKey"] = p.hmsKey();
+        o["hmsIgnored"] = !p.hmsShown();
       }
     }
   }
@@ -192,6 +200,26 @@ static void handleTest() {
                                                                : "playing on the LED");
 }
 
+// Ignore a printer's notification on the board, or show it again. Bambuddy keeps it either way.
+static void handleHms() {
+  if (!hostOk()) return;
+  if (!web->header("Content-Type").startsWith("application/json")) {
+    web->send(415, "text/plain", "JSON only");
+    return;
+  }
+  JsonDocument in;
+  if (deserializeJson(in, web->arg("plain")) || !in["slot"].is<int>() || !in["key"].is<uint32_t>()) {
+    web->send(400, "text/plain", "bad json");
+    return;
+  }
+  const bool ignore = in["ignore"] | true;
+  if (!hmsSetIgnored(in["slot"].as<int>(), in["key"].as<uint32_t>(), ignore)) {
+    web->send(409, "text/plain", "that notice changed or went away");
+    return;
+  }
+  web->send(200, "text/plain", ignore ? "ignored on the board until it changes" : "shown again");
+}
+
 void webuiStart() {
   if (web) return;
   web = new WebServer(80);
@@ -205,6 +233,7 @@ void webuiStart() {
   web->on("/api/state", HTTP_GET, []() { if (hostOk()) handleState(); });
   web->on("/api/settings", HTTP_POST, handleSettings);
   web->on("/api/test", HTTP_POST, handleTest);
+  web->on("/api/hms", HTTP_POST, handleHms);
   web->onNotFound([]() { web->send(404, "text/plain", "not found"); });
   web->begin();
 }

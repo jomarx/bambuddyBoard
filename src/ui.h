@@ -19,6 +19,7 @@ struct UiState {
   bool banner = false;
   BannerKind bannerKind = BannerKind::Refused;
   char bannerText[104] = "";
+  char bannerHint[28] = "";   // an extra line under the text ("tap here to ignore"), or empty
 };
 extern UiState g_ui;
 

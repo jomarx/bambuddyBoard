@@ -21,6 +21,11 @@ Forked from claudeBoard (the Claude usage meter on the same board).
   per printer with a notification, ahead of the amber plate blinks, for as long as the printer reports
   it. Clear it on the printer or in Bambuddy; the board only shows it. Info-level ones get a grey frame
   and no LED.
+- **Ignoring a notification**: tap its tile, then tap the banner ("tap here to ignore it"), or press
+  Ignore next to it on the settings page. The tile and the LED then go back to normal for that
+  printer. Bambuddy and the printer still have it; the board just stops showing it, until it changes
+  (other text, severity or number of notifications) or goes away and comes back. A tap on the tile
+  shows an ignored one again with "tap here to show it again". A restart forgets what was ignored.
 - **Queue**: Bambuddy's print queue, read only. Printing jobs first (with the printer's percent, time
   left and a thin bar), then the waiting ones in queue order (print time, or "manual start",
   "scheduled", or "plate to clear" when their printer is waiting for one). Each job shows its filament
@@ -59,7 +64,7 @@ Studio or the printer's own screen finishes as FINISH with awaiting_plate_clear 
 
 Once the board is on your network, open http://<board IP>/ (the Network screen shows the IP) from a
 phone or PC: brightness, screen orientation, dim after, screen off after, the LED and its level, plus a
-list of the printers (with their notifications) and the queue. "Test the LED" plays each LED pattern;
+list of the printers (with their notifications and an Ignore/Show button) and the queue. "Test the LED" plays each LED pattern;
 "Printer notice" puts a made-up notification on the first printer's tile for 20 s. Changes save on the board as you make them. Wi-Fi and Bambuddy settings aren't
 on this page; they stay in the setup network below, so no password goes over your home network. Anyone
 on your network can open the page: it only changes display settings.

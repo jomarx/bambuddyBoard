@@ -107,8 +107,10 @@ static int navPrevX() { return 8; }
 static int navNextX() { return W - 8 - NAV_BW; }
 
 // Text longer than one line goes on two: the banner then grows upward over the content.
+// A hint ("tap here to ignore it") adds a line under the text.
 static bool bannerTwoLines() { return g_ui.banner && g.width(g_ui.bannerText, 2) > W - 32; }
-static int bannerTop() { return bannerTwoLines() ? navTop() - 18 : navTop(); }
+static int bannerExtra() { return g_ui.banner ? (bannerTwoLines() ? 18 : 0) + (g_ui.bannerHint[0] ? 18 : 0) : 0; }
+static int bannerTop() { return navTop() - bannerExtra(); }
 
 static void navBar(int active) {
   const int y = navTop(), cy = y + NAV_H / 2;
@@ -117,13 +119,13 @@ static void navBar(int active) {
                       : g_ui.bannerKind == BannerKind::Error ? C_ERR_BG : C_TRACK;
     char t[sizeof g_ui.bannerText + 3];
     strlcpy(t, g_ui.bannerText, sizeof t);
+    const int top = bannerTop();
+    g.rrect(8, top, W - 16, NAV_H + bannerExtra(), 6, bg);
+    if (g_ui.bannerHint[0]) g.text(g_ui.bannerHint, W / 2, cy + 1, 2, C_MUTED, bg, MC_DATUM);   // the last line
     if (!bannerTwoLines()) {
-      g.rrect(8, y, W - 16, NAV_H, 6, bg);
-      g.text(t, W / 2, cy + 1, 2, C_TEXT, bg, MC_DATUM);
+      g.text(t, W / 2, g_ui.bannerHint[0] ? top + 13 : cy + 1, 2, C_TEXT, bg, MC_DATUM);
       return;
     }
-    const int top = bannerTop();
-    g.rrect(8, top, W - 16, NAV_H + 18, 6, bg);
     // Break at the last space that keeps line one inside; the rest is shortened to fit.
     int cut = -1;
     for (int i = 0; t[i]; i++) {
@@ -256,7 +258,7 @@ static void drawTile(int i) {
   }
   // The printer's notification: a frame in its colour and its text along the bottom, in
   // place of the time left under the percent (tap the tile for all of it).
-  const bool hms = p.hmsCount > 0;
+  const bool hms = p.hmsShown();   // an ignored one leaves the tile as it would be without it
   const uint16_t hc = p.hmsSeverity <= 2 ? C_RED : p.hmsSeverity == 3 ? C_AMBER : C_MUTED;
   if (hms) {
     g.rframe(x, y, w, h, 6, hc);

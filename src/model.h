@@ -44,15 +44,28 @@ struct Printer {
   uint8_t hmsCount = 0;      // the printer's notifications (HMS errors) right now
   uint8_t hmsSeverity = 0;   // the most severe: 1 fatal, 2 serious, 3 common, 4 info; 0 none
   char hms[80] = "";         // its text
+  uint32_t hmsIgnored = 0;   // hmsKey() of the notification ignored on the board, 0 none; a
+                             // different one (text, severity or count) shows again
   bool clearing = false;     // a clear was asked for and its result has not come back
   bool alert = false;        // latched when it starts awaiting; only a tap on its tile ends it
                              // (a clear from the board that went through, or a dismiss)
 
   bool fresh() const { return have && millis() - atMs < STATUS_FRESH_MS; }
+  // Which notification this is (FNV-1a of the text, with the severity and count); never 0.
+  uint32_t hmsKey() const {
+    uint32_t h = 2166136261u ^ hmsCount ^ ((uint32_t)hmsSeverity << 8);
+    for (const char *c = hms; *c; c++) h = (h ^ (uint8_t)*c) * 16777619u;
+    return h | 1;
+  }
+  // A notification the tile, the LED and the page show: there is one and it isn't ignored.
+  bool hmsShown() const { return hmsCount && hmsKey() != hmsIgnored; }
 };
 
 extern Printer g_printers[MAX_PRINTERS];
 // The settings page's "Printer notice" test: until this millis(), the first printer's tile shows a
 // made-up notification (main.cpp applyStatus). 0 = off.
 extern uint32_t g_hmsDemoUntil;
+// Ignore (or show again) printer slot's notification, only if it is still the one with this key.
+// On the board only: Bambuddy and the printer keep it. main.cpp; false if it changed.
+bool hmsSetIgnored(int slot, uint32_t key, bool ignore);
 extern uint8_t g_printerCount;

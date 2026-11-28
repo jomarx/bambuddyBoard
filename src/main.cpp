@@ -79,8 +79,15 @@ static void cycleBrightness() {
 
 // ---------- results from the Bambuddy task ----------
 
+// The printer whose notification the banner shows, and which one: a tap on the banner then
+// ignores it (or shows it again). -1 for any other banner.
+static int bannerHmsSlot = -1;
+static uint32_t bannerHmsKey = 0;
+
 static void banner(BannerKind k, const char *name, const char *msg) {
   g_ui.banner = true;
+  g_ui.bannerHint[0] = 0;
+  bannerHmsSlot = -1;
   g_ui.bannerKind = k;
   snprintf(g_ui.bannerText, sizeof g_ui.bannerText, "%s: %s", name, msg);
   bannerUntilMs = millis() + BANNER_MS;
@@ -133,7 +140,8 @@ static void applyStatus(const BbResult &r) {
   p.hmsCount = count;
   p.hmsSeverity = sev;
   strlcpy(p.hms, text, sizeof p.hms);
-  if (newHms) {
+  if (!count) p.hmsIgnored = 0;   // gone: if it comes back, it shows again
+  if (newHms && p.hmsShown()) {
     wake();
     ledBlink(255, 0, 0, 8, 90, 90);
   }
@@ -208,10 +216,17 @@ static void tapPrinter(int i) {
   }
   if (!p.fresh()) { banner(BannerKind::Refused, p.name, "no status, not sent"); return; }
   if (!p.awaiting && p.hmsCount) {   // the printer's notification, in full
+    const bool shown = p.hmsShown();
     char m[100];
-    if (p.hmsCount > 1) snprintf(m, sizeof m, "%s (+%d more)", p.hms, p.hmsCount - 1);
-    else strlcpy(m, p.hms, sizeof m);
-    banner(p.hmsSeverity <= 2 ? BannerKind::Error : BannerKind::Refused, p.name, m);
+    snprintf(m, sizeof m, "%s%s", shown ? "" : "ignored: ", p.hms);
+    if (p.hmsCount > 1) {
+      const size_t n = strlen(m);
+      snprintf(m + n, sizeof m - n, " (+%d more)", p.hmsCount - 1);
+    }
+    banner(shown && p.hmsSeverity <= 2 ? BannerKind::Error : BannerKind::Refused, p.name, m);
+    strlcpy(g_ui.bannerHint, shown ? "tap here to ignore it" : "tap here to show it again", sizeof g_ui.bannerHint);
+    bannerHmsSlot = i;
+    bannerHmsKey = p.hmsKey();
     bannerUntilMs = millis() + 8000;   // longer text, longer on screen
     return;
   }
@@ -219,6 +234,15 @@ static void tapPrinter(int i) {
   if (!bbRequestClear(i)) { banner(BannerKind::Refused, p.name, "busy, try again"); return; }
   p.clearing = true;
   dirty = true;
+}
+
+bool hmsSetIgnored(int slot, uint32_t key, bool ignore) {
+  if (slot < 0 || slot >= g_printerCount) return false;
+  Printer &p = g_printers[slot];
+  if (!p.hmsCount || p.hmsKey() != key) return false;
+  p.hmsIgnored = ignore ? key : 0;
+  dirty = true;
+  return true;
 }
 
 static void handleTap(int x, int y) {
@@ -229,6 +253,14 @@ static void handleTap(int x, int y) {
     case Hit::Banner:
       g_ui.banner = false;
       dirty = true;
+      if (bannerHmsSlot >= 0 && bannerHmsSlot < g_printerCount) {   // ignore it, or show it again
+        Printer &p = g_printers[bannerHmsSlot];
+        const bool ignore = p.hmsShown();
+        if (hmsSetIgnored(bannerHmsSlot, bannerHmsKey, ignore))
+          banner(BannerKind::Refused, p.name, ignore ? "notice ignored until it changes" : "notice shown again");
+        else
+          banner(BannerKind::Refused, p.name, "the notice changed, tap the tile again");
+      }
       break;
     case Hit::Printer: tapPrinter(h.index); break;
     case Hit::QueueList: {   // the next screenful, back to the top after the last
@@ -354,7 +386,7 @@ void loop() {
   for (int i = 0; i < g_printerCount; i++)
   {
     if (g_printers[i].alert) led.awaiting++;
-    if (g_printers[i].fresh() && g_printers[i].hmsCount && g_printers[i].hmsSeverity <= 3) led.hms++;
+    if (g_printers[i].fresh() && g_printers[i].hmsShown() && g_printers[i].hmsSeverity <= 3) led.hms++;
   }
   led.offline = netSettings().configured() && !bbReachable();
   led.dimmed = dimmed;

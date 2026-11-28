@@ -63,7 +63,11 @@ node tools/fake_bambuddy.js 8000               # fake Bambuddy, 5 printers, stdi
 - Status `hms_errors`: [{code, attr, module, severity, actions, job_id, full_code, description}]. Seen
   2026-11-27 on printer 5 (a1 jom) while RUNNING: severity 2, "The resonance frequency of the X axis is
   low. The timing belt may be loose." The board keeps the count and the most severe one's text
-  (`Printer::hms`, 80 chars); `POST .../hms/clear` exists but the board never calls it.
+  (`Printer::hms`, 80 chars); `POST .../hms/clear` exists but the board never calls it. Ignoring one is
+  board-only, in RAM: `Printer::hmsIgnored` holds the `hmsKey()` (FNV of text + severity + count) that
+  was ignored, and `hmsShown()` gates the tile frame, the LED and the new-notice flash. Set from the
+  notice banner (`bannerHmsSlot`/`bannerHmsKey` in main.cpp) or `POST /api/hms` {slot, key, ignore};
+  a key that no longer matches is refused (409), so a reordered list can't ignore the wrong one.
 - `POST /api/v1/printers/{id}/clear-plate` (empty body): worked from the board on printer 4 on 2026-11-27; FINISH + awaiting went to RUNNING and the next queued job started. Reply body not captured yet.
 - `GET /api/v1/queue/` keeps every job ever (648 on 2026-11-27); `status` takes a comma list
   (pending, printing, completed, failed, skipped, cancelled). `printer_id` null means any printer of
@@ -83,7 +87,7 @@ node tools/fake_bambuddy.js 8000               # fake Bambuddy, 5 printers, stdi
 ## Status (0.1.0)
 
 Flashed 2026-11-27 (the CH340 was COM8). Set up from a phone through the setup network (fixed IP 192.168.68.200), polls all five printers on the live Bambuddy, and a tap on A1 MINI JOM's amber tile cleared its plate (banner CLEARED). Rotation 3 (landscape) checked on the glass. Settings page tested from the PC (load, save, 415 on a form post,
-403 on a foreign Host). Prints started outside the queue never set awaiting_plate_clear. Queue page (2026-11-27): the board fetched the live queue (4 printing) per /api/state; its layout, pending jobs and paging not yet seen on the glass (`tools/fake_bambuddy.js` has a queue with pending, unassigned, manual and scheduled jobs, and `queue N` for paging). Not yet tried: the fake's failure cases (4xx/429/timeouts), landscape, the e32n28t env, the LED blinks and screen-off on the glass.
+403 on a foreign Host). Prints started outside the queue never set awaiting_plate_clear. Queue page (2026-11-27): the board fetched the live queue (4 printing) per /api/state; its layout, pending jobs and paging not yet seen on the glass (`tools/fake_bambuddy.js` has a queue with pending, unassigned, manual and scheduled jobs, and `queue N` for paging). Ignoring the a1 jom belt notice via /api/hms checked 2026-11-27 (held across polls; 409/403/415 refusals); the banner tap checked on the glass by the user. Not yet tried: the fake's failure cases (4xx/429/timeouts), landscape, the e32n28t env, the LED blinks and screen-off on the glass.
 
 ## Build notes (Windows)
 
