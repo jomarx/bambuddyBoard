@@ -107,10 +107,13 @@ static int navPrevX() { return 8; }
 static int navNextX() { return W - 8 - NAV_BW; }
 
 // Text longer than one line goes on two: the banner then grows upward over the content.
-// A hint ("tap here to ignore it") adds a line under the text.
+// A button ("Ignore it") adds a line under the text; the rest of the banner just closes it.
 static bool bannerTwoLines() { return g_ui.banner && g.width(g_ui.bannerText, 2) > W - 32; }
 static int bannerExtra() { return g_ui.banner ? (bannerTwoLines() ? 18 : 0) + (g_ui.bannerHint[0] ? 18 : 0) : 0; }
 static int bannerTop() { return navTop() - bannerExtra(); }
+// The button, on the banner's last line: x, width (y is navTop() + 3, height NAV_H - 6).
+static int bannerBtnW() { return g.width(g_ui.bannerHint, 2) + 32; }
+static int bannerBtnX() { return W / 2 - bannerBtnW() / 2; }
 
 static void navBar(int active) {
   const int y = navTop(), cy = y + NAV_H / 2;
@@ -121,7 +124,10 @@ static void navBar(int active) {
     strlcpy(t, g_ui.bannerText, sizeof t);
     const int top = bannerTop();
     g.rrect(8, top, W - 16, NAV_H + bannerExtra(), 6, bg);
-    if (g_ui.bannerHint[0]) g.text(g_ui.bannerHint, W / 2, cy + 1, 2, C_MUTED, bg, MC_DATUM);   // the last line
+    if (g_ui.bannerHint[0]) {   // the last line: the button
+      g.rrect(bannerBtnX(), y + 3, bannerBtnW(), NAV_H - 6, 5, C_TEXT);
+      g.text(g_ui.bannerHint, W / 2, cy + 1, 2, C_BG, C_TEXT, MC_DATUM);
+    }
     if (!bannerTwoLines()) {
       g.text(t, W / 2, g_ui.bannerHint[0] ? top + 13 : cy + 1, 2, C_TEXT, bg, MC_DATUM);
       return;
@@ -163,6 +169,9 @@ static void navBar(int active) {
 }
 
 static Hit navHit(int x, int y) {
+  if (g_ui.banner && g_ui.bannerHint[0] && y >= navTop() - 4 &&
+      x >= bannerBtnX() - 12 && x < bannerBtnX() + bannerBtnW() + 12)
+    return Hit::BannerAction;   // some slack around the button, like the nav buttons
   if (g_ui.banner && y >= bannerTop() - 4) return Hit::Banner;
   if (y < navTop() - 4) return Hit::None;          // a little slack above the buttons
   if (g_ui.banner) return Hit::Banner;
@@ -250,6 +259,15 @@ static void drawTile(int i) {
     return;
   }
   if (clearMe) {
+    // A notification on a printer waiting for a clear: a frame only (a tap still clears; the
+    // notice can be read once the plate is cleared, or on the settings page). Dark on amber
+    // when it isn't red.
+    if (p.hmsShown()) {
+      const uint16_t fc = p.hmsSeverity <= 2 ? C_RED : C_BG;
+      g.rframe(x, y, w, h, 6, fc);
+      g.rframe(x + 1, y + 1, w - 2, h - 2, 5, fc);
+      g.rframe(x + 2, y + 2, w - 4, h - 4, 4, fc);
+    }
     const char *big = p.clearing ? "clearing" : g.width("Clear plate", 4) <= w - 10 ? "Clear plate" : "CLEAR";
     const bool room = h >= 74;
     g.text(big, cx, y + (room ? h / 2 + 2 : h / 2 + 8), 4, fg, bg, MC_DATUM);

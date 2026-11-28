@@ -3,8 +3,8 @@
 
 // The RGB LED on the back of the board (GPIO 22 red, 16 green, 17 blue, low = on), driven
 // by PWM as a notification light (Settings::led):
-// - a printer notification (HMS error, warning): red blinks, one per printer, over the amber
-//   ones, for as long as the printer reports it (a red burst when one appears);
+// - a printer notification (HMS error, warning): red blinks, one per printer, before the amber
+//   ones in the same cycle, for as long as the printer reports it (a red burst when one appears);
 // - plates waiting: amber blinks at full brightness, one per waiting printer, then a pause
 //   (two printers waiting: blink-blink ... blink-blink);
 // - a printer starts waiting: a fast amber burst first (ledBlink from main.cpp);

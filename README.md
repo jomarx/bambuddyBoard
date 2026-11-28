@@ -18,14 +18,17 @@ Forked from claudeBoard (the Claude usage meter on the same board).
   them on): the tile gets a frame, red for fatal/serious and amber for common, with the message along
   the bottom. A tap on that tile shows the whole message for 8 s (a tile waiting for a plate clear still
   clears on a tap). A new one wakes the screen and flashes the LED red. The LED then blinks red once
-  per printer with a notification, ahead of the amber plate blinks, for as long as the printer reports
-  it. Clear it on the printer or in Bambuddy; the board only shows it. Info-level ones get a grey frame
-  and no LED.
-- **Ignoring a notification**: tap its tile, then tap the banner ("tap here to ignore it"), or press
-  Ignore next to it on the settings page. The tile and the LED then go back to normal for that
-  printer. Bambuddy and the printer still have it; the board just stops showing it, until it changes
-  (other text, severity or number of notifications) or goes away and comes back. A tap on the tile
-  shows an ignored one again with "tap here to show it again". A restart forgets what was ignored.
+  per printer with a notification, then the amber plate blinks in the same cycle, for as long as the
+  printer reports it. Clear it on the printer or in Bambuddy; the board only shows it. Info-level ones
+  get a grey frame and no LED. A tile that is waiting for a plate clear keeps its "Clear plate" face
+  and gets only the frame (dark if it isn't red); a tap still clears it, and the notice can be read
+  after that or on the settings page.
+- **Ignoring a notification**: tap its tile, then the banner's "Ignore it" button, or press Ignore
+  next to it on the settings page. A tap anywhere else on the banner just closes it. The tile and the
+  LED then go back to normal for that printer. Bambuddy and the printer still have it; the board just
+  stops showing it until it changes (other text or severity) or is gone for a minute and comes back.
+  A missed poll or an info-level notice coming and going doesn't bring it back. A tap on the tile shows
+  an ignored one with a "Show it again" button. A restart forgets what was ignored.
 - **Queue**: Bambuddy's print queue, read only. Printing jobs first (with the printer's percent, time
   left and a thin bar), then the waiting ones in queue order (print time, or "manual start",
   "scheduled", or "plate to clear" when their printer is waiting for one). Each job shows its filament

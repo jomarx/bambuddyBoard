@@ -65,7 +65,7 @@ function show(c){$('brightness').value=c.brightness;$('brightness_v').textConten
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 function printers(list){$('printers').innerHTML=list.length?list.map((p,i)=>'<div class="p"><span>'+esc(p.name)+
  (p.hms?'<small style="color:'+(p.hmsIgnored?'var(--muted)':p.hmsSeverity<=2?'#e24b4a':'var(--amber)')+'">'+(p.hmsIgnored?'ignored: ':'')+esc(p.hms)+(p.hmsCount>1?' (+'+(p.hmsCount-1)+' more)':'')+
- ' <button class="ign" data-i="'+i+'" data-k="'+p.hmsKey+'" data-g="'+(p.hmsIgnored?0:1)+'">'+(p.hmsIgnored?'Show':'Ignore')+'</button></small>':'')+'</span><span'+
+ ' <button class="ign" data-i="'+i+'" data-id="'+p.id+'" data-k="'+p.hmsKey+'" data-g="'+(p.hmsIgnored?0:1)+'">'+(p.hmsIgnored?'Show':'Ignore')+'</button></small>':'')+'</span><span'+
  (p.alert?' class="wait">waiting for a clear':'>'+(p.state?esc(p.state.toLowerCase())+(p.progress>=0&&p.state=='RUNNING'?' '+p.progress+'%':''):'no status'))+'</span></div>').join(''):'<div class="p">no printers yet</div>'}
 function queue(q){$('queue').innerHTML='<div class="p"><b>Queue</b><span>'+(q.have?q.total+' job'+(q.total==1?'':'s')+(q.ok?'':', old'):'not fetched yet')+'</span></div>'+
  q.jobs.map(j=>'<div class="p"><span>'+esc(j.name)+'<small>'+esc(j.printer)+'</small></span><span'+(j.printing?' style="color:var(--green)">printing':'>waiting')+'</span></div>').join('')}
@@ -84,7 +84,7 @@ for(const b of document.querySelectorAll('[data-t]'))b.onclick=async()=>{$('msg'
  $('msg').textContent=await r.text()}catch(e){$('msg').textContent='board not answering'}};
 $('printers').onclick=async e=>{const b=e.target.closest('.ign');if(!b)return;$('msg').textContent='...';
  try{const r=await fetch('/api/hms',{method:'POST',headers:{'Content-Type':'application/json'},
- body:JSON.stringify({slot:+b.dataset.i,key:+b.dataset.k,ignore:b.dataset.g=='1'})});$('msg').textContent=await r.text();
+ body:JSON.stringify({slot:+b.dataset.i,id:+b.dataset.id,key:+b.dataset.k,ignore:b.dataset.g=='1'})});$('msg').textContent=await r.text();
  const s=await (await fetch('/api/state')).json();printers(s.printers)}catch(e){$('msg').textContent='board not answering'}};
 load();setInterval(()=>{if(!document.hidden)fetch('/api/state').then(r=>r.json()).then(s=>{printers(s.printers);queue(s.queue)}).catch(()=>{})},5000);
 </script></body></html>)HTML";
@@ -115,6 +115,7 @@ static void handleState() {
   for (int i = 0; i < g_printerCount; i++) {
     const Printer &p = g_printers[i];
     JsonObject o = list.add<JsonObject>();
+    o["id"] = p.id;
     o["name"] = p.name;
     o["alert"] = p.alert;
     if (p.fresh()) {
@@ -208,12 +209,13 @@ static void handleHms() {
     return;
   }
   JsonDocument in;
-  if (deserializeJson(in, web->arg("plain")) || !in["slot"].is<int>() || !in["key"].is<uint32_t>()) {
+  if (deserializeJson(in, web->arg("plain")) || !in["slot"].is<int>() || !in["id"].is<int16_t>() ||
+      !in["key"].is<uint32_t>()) {
     web->send(400, "text/plain", "bad json");
     return;
   }
   const bool ignore = in["ignore"] | true;
-  if (!hmsSetIgnored(in["slot"].as<int>(), in["key"].as<uint32_t>(), ignore)) {
+  if (!hmsSetIgnored(in["slot"].as<int>(), in["id"].as<int16_t>(), in["key"].as<uint32_t>(), ignore)) {
     web->send(409, "text/plain", "that notice changed or went away");
     return;
   }

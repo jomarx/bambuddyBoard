@@ -79,10 +79,14 @@ static void cycleBrightness() {
 
 // ---------- results from the Bambuddy task ----------
 
-// The printer whose notification the banner shows, and which one: a tap on the banner then
-// ignores it (or shows it again). -1 for any other banner.
+// The printer whose notification the banner shows (slot and Bambuddy id), which one, and what its
+// button does: ignore it, or show it again. Slot -1 for any other banner.
 static int bannerHmsSlot = -1;
+static int16_t bannerHmsId = 0;
 static uint32_t bannerHmsKey = 0;
+static bool bannerHmsIgnore = true;
+
+static const char *const HMS_DEMO_TEXT = "TEST: nozzle temperature abnormal, the heater may be faulty";
 
 static void banner(BannerKind k, const char *name, const char *msg) {
   g_ui.banner = true;
@@ -130,20 +134,30 @@ static void applyStatus(const BbResult &r) {
     if ((int32_t)(g_hmsDemoUntil - millis()) > 0) {
       count = 1;
       sev = 2;
-      text = "TEST: nozzle temperature abnormal, the heater may be faulty";
+      text = HMS_DEMO_TEXT;
     } else {
       g_hmsDemoUntil = 0;
     }
   }
-  // A new or worse one lights the screen and flashes the LED red.
-  const bool newHms = count && sev <= 3 && (!p.hmsCount || sev < p.hmsSeverity || strcmp(text, p.hms));
   p.hmsCount = count;
   p.hmsSeverity = sev;
   strlcpy(p.hms, text, sizeof p.hms);
-  if (!count) p.hmsIgnored = 0;   // gone: if it comes back, it shows again
-  if (newHms && p.hmsShown()) {
-    wake();
-    ledBlink(255, 0, 0, 8, 90, 90);
+  if (!count) {
+    if (!p.hmsGoneMs) p.hmsGoneMs = millis() | 1;
+  } else {
+    // A new one (other text or severity, or back after HMS_FORGET_MS away) lights the screen and
+    // flashes the LED red; one that was away that long is no longer ignored. A missed poll or an
+    // info-level one coming and going changes nothing.
+    const uint32_t key = p.hmsKey();
+    const bool forgotten = p.hmsGoneMs && millis() - p.hmsGoneMs >= HMS_FORGET_MS;
+    if (forgotten) p.hmsIgnored = 0;
+    const bool isNew = key != p.hmsLastKey || forgotten;
+    p.hmsLastKey = key;
+    p.hmsGoneMs = 0;
+    if (isNew && sev <= 3 && p.hmsShown()) {
+      wake();
+      ledBlink(255, 0, 0, 8, 90, 90);
+    }
   }
   if (p.awaiting && !wasAwaiting && !p.alert) {
     p.alert = true;                          // the LED blinks until the tile is tapped
@@ -224,9 +238,11 @@ static void tapPrinter(int i) {
       snprintf(m + n, sizeof m - n, " (+%d more)", p.hmsCount - 1);
     }
     banner(shown && p.hmsSeverity <= 2 ? BannerKind::Error : BannerKind::Refused, p.name, m);
-    strlcpy(g_ui.bannerHint, shown ? "tap here to ignore it" : "tap here to show it again", sizeof g_ui.bannerHint);
+    strlcpy(g_ui.bannerHint, shown ? "Ignore it" : "Show it again", sizeof g_ui.bannerHint);
     bannerHmsSlot = i;
+    bannerHmsId = p.id;
     bannerHmsKey = p.hmsKey();
+    bannerHmsIgnore = shown;
     bannerUntilMs = millis() + 8000;   // longer text, longer on screen
     return;
   }
@@ -236,10 +252,10 @@ static void tapPrinter(int i) {
   dirty = true;
 }
 
-bool hmsSetIgnored(int slot, uint32_t key, bool ignore) {
+bool hmsSetIgnored(int slot, int16_t id, uint32_t key, bool ignore) {
   if (slot < 0 || slot >= g_printerCount) return false;
   Printer &p = g_printers[slot];
-  if (!p.hmsCount || p.hmsKey() != key) return false;
+  if (p.id != id || !p.hmsCount || p.hmsKey() != key) return false;
   p.hmsIgnored = ignore ? key : 0;
   dirty = true;
   return true;
@@ -250,13 +266,17 @@ static void handleTap(int x, int y) {
   switch (h.kind) {
     case Hit::Prev: stepPage(-1); break;
     case Hit::Next: stepPage(1); break;
-    case Hit::Banner:
+    case Hit::Banner:   // anywhere but its button: just closes it
       g_ui.banner = false;
       dirty = true;
-      if (bannerHmsSlot >= 0 && bannerHmsSlot < g_printerCount) {   // ignore it, or show it again
-        Printer &p = g_printers[bannerHmsSlot];
-        const bool ignore = p.hmsShown();
-        if (hmsSetIgnored(bannerHmsSlot, bannerHmsKey, ignore))
+      break;
+    case Hit::BannerAction:   // a notification banner's button: what it said, ignore or show again
+      g_ui.banner = false;
+      dirty = true;
+      if (bannerHmsSlot >= 0 && bannerHmsSlot < g_printerCount) {
+        const Printer &p = g_printers[bannerHmsSlot];
+        const bool ignore = bannerHmsIgnore;
+        if (hmsSetIgnored(bannerHmsSlot, bannerHmsId, bannerHmsKey, ignore))
           banner(BannerKind::Refused, p.name, ignore ? "notice ignored until it changes" : "notice shown again");
         else
           banner(BannerKind::Refused, p.name, "the notice changed, tap the tile again");
@@ -380,6 +400,19 @@ void loop() {
   if (g_ui.banner && (int32_t)(millis() - bannerUntilMs) >= 0) {
     g_ui.banner = false;
     dirty = true;
+  }
+
+  // The page's test notice ends on time even if the first printer's status stops coming; its next
+  // status puts back any real notification.
+  if (g_hmsDemoUntil && (int32_t)(g_hmsDemoUntil - millis()) <= 0) {
+    g_hmsDemoUntil = 0;
+    Printer &p = g_printers[0];
+    if (g_printerCount && !strcmp(p.hms, HMS_DEMO_TEXT)) {
+      p.hmsCount = 0;
+      p.hmsSeverity = 0;
+      p.hms[0] = 0;
+      dirty = true;
+    }
   }
 
   LedInput led;

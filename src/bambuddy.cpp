@@ -170,7 +170,10 @@ static bool fetchStatus(uint8_t slot) {
         else {
           char m[64];
           const char *code = e["full_code"] | "";
-          snprintf(m, sizeof m, "HMS %s", code[0] ? code : (e["code"] | "?"));
+          if (code[0]) snprintf(m, sizeof m, "HMS %s", code);
+          else if (e["code"].is<const char *>()) snprintf(m, sizeof m, "HMS %s", e["code"].as<const char *>());
+          else if (e["code"].is<long long>()) snprintf(m, sizeof m, "HMS %lld", e["code"].as<long long>());
+          else strlcpy(m, "HMS (no code)", sizeof m);
           copyAscii(r.hms, sizeof r.hms, m);
         }
       }

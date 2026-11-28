@@ -19,7 +19,7 @@ struct UiState {
   bool banner = false;
   BannerKind bannerKind = BannerKind::Refused;
   char bannerText[104] = "";
-  char bannerHint[28] = "";   // an extra line under the text ("tap here to ignore"), or empty
+  char bannerHint[28] = "";   // a button on a line under the text ("Ignore it"), or empty
 };
 extern UiState g_ui;
 
@@ -37,6 +37,7 @@ enum class Hit : uint8_t {
   Printer,        // a printer tile, index in HitResult
   QueueList,      // the queue's list: shows the next rows
   Banner,         // the result banner (tap dismisses it)
+  BannerAction,   // the button on a notification banner (Ignore it / Show it again)
   SetupCancel,    // Cancel on the setup screen
 };
 

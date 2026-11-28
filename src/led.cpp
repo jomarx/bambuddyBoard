@@ -54,12 +54,20 @@ static float breathe(uint32_t period) {
   return 0.15f + 0.85f * (0.5f - 0.5f * cosf(ph * TWO_PI));
 }
 
-// Amber blinks, one per waiting printer (at most 5), then a pause.
-static bool awaitingLit(uint8_t n) {
-  n = min<uint8_t>(n, 5);
-  const uint32_t BLINK = 400, ON = 180, PAUSE = 1400;
-  const uint32_t t = millis() % (n * BLINK + PAUSE);
-  return t < n * BLINK && t % BLINK < ON;
+// One cycle: a red blink per printer with a notification, then an amber blink per waiting
+// printer (at most 5 of each, a short gap between the two), then a pause. 0 = dark now,
+// 1 = red, 2 = amber.
+static uint8_t alertLit(uint8_t red, uint8_t amber) {
+  red = min<uint8_t>(red, 5);
+  amber = min<uint8_t>(amber, 5);
+  const uint32_t BLINK = 400, ON = 180, GAP = red && amber ? 400 : 0, PAUSE = 1400;
+  uint32_t t = millis() % (red * BLINK + GAP + amber * BLINK + PAUSE);
+  if (t < red * BLINK) return t % BLINK < ON ? 1 : 0;
+  t -= red * BLINK;
+  if (t < GAP) return 0;
+  t -= GAP;
+  if (t < amber * BLINK) return t % BLINK < ON ? 2 : 0;
+  return 0;
 }
 
 static uint32_t testUntil = 0;
@@ -89,13 +97,10 @@ void ledTick(const LedInput &real) {
     output(lit ? blinkRgb[0] : 0, lit ? blinkRgb[1] : 0, lit ? blinkRgb[2] : 0);
     return;
   }
-  if (in.hms) {             // a printer needs looking at: before a plate to clear
-    if (awaitingLit(in.hms)) output(255, 0, 0);
-    else output(0, 0, 0);
-    return;
-  }
-  if (in.awaiting) {        // full brightness, dimmed screen or not
-    if (awaitingLit(in.awaiting)) output(255, 110, 0);
+  if (in.hms || in.awaiting) {   // full brightness, dimmed screen or not: red, then amber
+    const uint8_t lit = alertLit(in.hms, in.awaiting);
+    if (lit == 1) output(255, 0, 0);
+    else if (lit == 2) output(255, 110, 0);
     else output(0, 0, 0);
     return;
   }
