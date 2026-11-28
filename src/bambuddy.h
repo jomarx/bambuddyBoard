@@ -1,5 +1,6 @@
 #pragma once
 #include <Arduino.h>
+#include "model.h"
 
 // The Bambuddy client. All HTTP runs in one FreeRTOS task on core 0; the UI (loop() on
 // core 1) never touches the network or the client's state. They talk over two queues:
@@ -16,11 +17,14 @@
 //   GET  /api/v1/printers/                 (trailing slash required) -> id, name
 //   GET  /api/v1/printers/{id}/status      -> state, connected, awaiting_plate_clear,
 //                                             progress, remaining_time (minutes),
-//                                             hms_errors (the printer's notifications)
+//                                             hms_errors (the printer's notifications), the job,
+//                                             layers, temperatures, ams[0].tray[] and vt_tray[0]
+//                                             (filament per slot), tray_now, ams_mapping
 //   POST /api/v1/printers/{id}/clear-plate
 //   GET  /api/v1/queue/?status=pending,printing    (every 20 s; bbQueueCopy) -> the queued jobs
 
 enum class BbKind : uint8_t { List, Status, Clear, Link, Queue };
+
 
 struct BbResult {
   BbKind kind;
@@ -36,6 +40,7 @@ struct BbResult {
   uint8_t hmsCount = 0;
   uint8_t hmsSeverity = 0;   // Bambu's levels: 1 fatal, 2 serious, 3 common, 4 info; 0 none
   char hms[80] = "";         // its description, or "HMS <code>" when Bambuddy has none
+  PrinterInfo info;
   // Clear: what the banner says ("CLEARED", "HTTP 429", "nothing to clear", ...)
   char msg[28] = "";
   // List

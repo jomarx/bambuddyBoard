@@ -22,7 +22,8 @@ QueueSnap g_queue;
 uint32_t g_hmsDemoUntil = 0;
 
 static View page = View::Printers;   // the pageable screen underneath the setup overlay
-static View shown = View::Printers;  // what is on the glass right now
+static View shown = View::Printers;  // what is on the glass right now: page, Detail or Setup
+static int16_t detailId = 0;         // Bambuddy's id of the printer on the Detail screen
 static bool dirty = true;
 static uint32_t bannerUntilMs = 0;
 
@@ -40,6 +41,8 @@ static uint8_t screenLevel = 0;   // 0 full, 1 dimmed, 2 off
 
 static void setScreenLevel(uint8_t lvl) {
   if (lvl == screenLevel) return;
+  // Dimming leaves one printer's details for the tiles, so a plate waiting anywhere shows.
+  if (lvl != 0 && screenLevel == 0 && shown == View::Detail) show(View::Printers);
   screenLevel = lvl;
   dimmed = lvl != 0;
   uiSetBrightness(lvl == 0 ? g_settings.brightness : lvl == 1 ? max<uint8_t>(g_settings.brightness / 5, 4) : 0);
@@ -79,19 +82,10 @@ static void cycleBrightness() {
 
 // ---------- results from the Bambuddy task ----------
 
-// The printer whose notification the banner shows (slot and Bambuddy id), which one, and what its
-// button does: ignore it, or show it again. Slot -1 for any other banner.
-static int bannerHmsSlot = -1;
-static int16_t bannerHmsId = 0;
-static uint32_t bannerHmsKey = 0;
-static bool bannerHmsIgnore = true;
-
 static const char *const HMS_DEMO_TEXT = "TEST: nozzle temperature abnormal, the heater may be faulty";
 
 static void banner(BannerKind k, const char *name, const char *msg) {
   g_ui.banner = true;
-  g_ui.bannerHint[0] = 0;
-  bannerHmsSlot = -1;
   g_ui.bannerKind = k;
   snprintf(g_ui.bannerText, sizeof g_ui.bannerText, "%s: %s", name, msg);
   bannerUntilMs = millis() + BANNER_MS;
@@ -109,6 +103,14 @@ static void applyList(const BbResult &r) {
   }
   for (int i = 0; i < MAX_PRINTERS; i++) g_printers[i] = next[i];
   g_printerCount = r.count;
+  // The Detail screen follows its printer to its new slot, or goes back to the tiles.
+  if (shown == View::Detail) {
+    int at = -1;
+    for (int i = 0; i < g_printerCount; i++)
+      if (g_printers[i].id == detailId) at = i;
+    if (at < 0) show(View::Printers);
+    else g_ui.detail = at;
+  }
   dirty = true;
 }
 
@@ -119,7 +121,8 @@ static void applyStatus(const BbResult &r) {
     return;                                    // the old status ages out by itself
   }
   Printer &p = g_printers[r.slot];
-  const bool wasAwaiting = p.fresh() && p.awaiting;
+  const bool wasFresh = p.fresh();
+  const bool wasAwaiting = wasFresh && p.awaiting;
   p.have = true;
   p.atMs = millis();
   strlcpy(p.state, r.state, sizeof p.state);
@@ -127,6 +130,7 @@ static void applyStatus(const BbResult &r) {
   p.awaiting = r.awaiting;
   p.progress = r.progress;
   p.remaining = r.remaining;
+  p.info = r.info;
   // The printer's notification; the settings page's test puts a made-up one on the first printer.
   uint8_t count = r.hmsCount, sev = r.hmsSeverity;
   const char *text = r.hms;
@@ -158,6 +162,16 @@ static void applyStatus(const BbResult &r) {
       wake();
       ledBlink(255, 0, 0, 8, 90, 90);
     }
+  }
+  // Cleared elsewhere: the latched alert ends after ALERT_DROP_MS of statuses that all say so.
+  if (p.alert && !p.awaiting && !p.clearing) {
+    if (!p.clearedSinceMs || !wasFresh) p.clearedSinceMs = millis() | 1;
+    else if (millis() - p.clearedSinceMs >= ALERT_DROP_MS) {
+      p.alert = false;
+      p.clearedSinceMs = 0;
+    }
+  } else {
+    p.clearedSinceMs = 0;
   }
   if (p.awaiting && !wasAwaiting && !p.alert) {
     p.alert = true;                          // the LED blinks until the tile is tapped
@@ -211,13 +225,26 @@ static void goToPage(View v) {
   show(page);
 }
 
+static void openDetail(int i) {
+  g_ui.detail = i;
+  detailId = g_printers[i].id;
+  show(View::Detail);
+  dirty = true;
+}
+
 static void stepPage(int dir) {
+  if (shown == View::Detail) {   // the next printer's details
+    const int n = g_printerCount;
+    if (n) openDetail(((g_ui.detail + dir) % n + n) % n);
+    return;
+  }
   const int n = (int)View::PageCount;
   goToPage((View)((((int)page + dir) % n + n) % n));
 }
 
 // The board's own gate: only a tile whose printer is awaiting a clear, on a fresh status,
-// sends anything. The Bambuddy task checks again before it POSTs.
+// sends anything. The Bambuddy task checks again before it POSTs. Any other tile opens that
+// printer's details (a latched alert is dismissed first).
 static void tapPrinter(int i) {
   Printer &p = g_printers[i];
   if (p.clearing) return;
@@ -228,25 +255,7 @@ static void tapPrinter(int i) {
     banner(BannerKind::Refused, p.name, p.fresh() ? "cleared elsewhere" : "dismissed, no status");
     return;
   }
-  if (!p.fresh()) { banner(BannerKind::Refused, p.name, "no status, not sent"); return; }
-  if (!p.awaiting && p.hmsCount) {   // the printer's notification, in full
-    const bool shown = p.hmsShown();
-    char m[100];
-    snprintf(m, sizeof m, "%s%s", shown ? "" : "ignored: ", p.hms);
-    if (p.hmsCount > 1) {
-      const size_t n = strlen(m);
-      snprintf(m + n, sizeof m - n, " (+%d more)", p.hmsCount - 1);
-    }
-    banner(shown && p.hmsSeverity <= 2 ? BannerKind::Error : BannerKind::Refused, p.name, m);
-    strlcpy(g_ui.bannerHint, shown ? "Ignore it" : "Show it again", sizeof g_ui.bannerHint);
-    bannerHmsSlot = i;
-    bannerHmsId = p.id;
-    bannerHmsKey = p.hmsKey();
-    bannerHmsIgnore = shown;
-    bannerUntilMs = millis() + 8000;   // longer text, longer on screen
-    return;
-  }
-  if (!p.awaiting) { banner(BannerKind::Refused, p.name, "nothing to clear"); return; }
+  if (!p.fresh() || !p.awaiting) { openDetail(i); return; }
   if (!bbRequestClear(i)) { banner(BannerKind::Refused, p.name, "busy, try again"); return; }
   p.clearing = true;
   dirty = true;
@@ -262,7 +271,7 @@ bool hmsSetIgnored(int slot, int16_t id, uint32_t key, bool ignore) {
 }
 
 static void handleTap(int x, int y) {
-  HitResult h = uiHitTest(page, x, y);
+  HitResult h = uiHitTest(shown, x, y);
   switch (h.kind) {
     case Hit::Prev: stepPage(-1); break;
     case Hit::Next: stepPage(1); break;
@@ -270,18 +279,16 @@ static void handleTap(int x, int y) {
       g_ui.banner = false;
       dirty = true;
       break;
-    case Hit::BannerAction:   // a notification banner's button: what it said, ignore or show again
-      g_ui.banner = false;
-      dirty = true;
-      if (bannerHmsSlot >= 0 && bannerHmsSlot < g_printerCount) {
-        const Printer &p = g_printers[bannerHmsSlot];
-        const bool ignore = bannerHmsIgnore;
-        if (hmsSetIgnored(bannerHmsSlot, bannerHmsId, bannerHmsKey, ignore))
-          banner(BannerKind::Refused, p.name, ignore ? "notice ignored until it changes" : "notice shown again");
-        else
-          banner(BannerKind::Refused, p.name, "the notice changed, tap the tile again");
-      }
+    case Hit::Back: show(page); break;
+    case Hit::DetailIgnore: {   // what the button says now: ignore it, or show it again
+      const int i = g_ui.detail;
+      if (i < 0 || i >= g_printerCount) break;
+      const Printer &p = g_printers[i];
+      const bool ignore = p.hmsShown();
+      if (hmsSetIgnored(i, p.id, p.hmsKey(), ignore))
+        banner(BannerKind::Refused, p.name, ignore ? "notice ignored until it changes" : "notice shown again");
       break;
+    }
     case Hit::Printer: tapPrinter(h.index); break;
     case Hit::QueueList: {   // the next screenful, back to the top after the last
       const int rows = uiQueueRows();
@@ -329,7 +336,10 @@ static void handleInput(const InputEvent &ev) {
     return;
   }
   if (ev.kind == InputKind::Tap) handleTap(ev.x, ev.y);
-  else if (ev.kind == InputKind::ButtonShort) stepPage(1);
+  else if (ev.kind == InputKind::ButtonShort) {
+    if (shown == View::Detail) show(page);   // BOOT: back from a printer's details
+    else stepPage(1);
+  }
   else if (ev.kind == InputKind::LongPress || ev.kind == InputKind::ButtonLong) cycleBrightness();
 }
 

@@ -45,12 +45,22 @@ node tools/fake_bambuddy.js 8000               # fake Bambuddy, 5 printers, stdi
   and restarts.
 - `ui.cpp`: band sprite (76.8 KB, two halves per frame), views Printers / Queue / Network / Setup. Tile grid
   adapts to the count and rotation (`gridShape`). The result banner replaces the nav bar for 4 s.
+- Detail (`View::Detail`, not pageable, over Printers like Setup; slot in `g_ui.detail`, printer id in
+  `detailId` so `applyList` can follow it or fall back to the tiles): a tap on a tile that isn't awaiting
+  (or isn't fresh) opens it; < > step printers (`stepPage` while shown), header/content tap or BOOT
+  short go back, and so does dimming (`setScreenLevel`). `handleTap` hit-tests `shown`. Data is
+  `PrinterInfo` (`model.h`), filled by `readInfo` in bambuddy.cpp from the same status GET: job,
+  layers, temperatures, `ams[0].tray[0..3]` and `vt_tray[0]` (type, sub-brand, colour "RRGGBBAA" without
+  #, alpha 00 = unknown), `tray_now` and `ams_mapping` (Bambu tray numbers: AMS n tray t = n*4+t, 254
+  external, 255 none). Checked against the live farm via /api/state 2026-11-28; not yet seen on the glass.
 - `webui.cpp`: settings page on port 80 at the board's station IP (display/LED fields only, through
   `protocolApplyConfig`, so USB and the page share one path). Changes only by JSON POST with Host = the
   board's IP (no CSRF, no DNS rebinding). Stopped while setup is open, since the portal has port 80 then.
 - Screen: dim after `dim` s, off after `off` s idle (`setScreenLevel` in main.cpp); a latched alert keeps
-  it at dimmed. Each printer's `alert` latches when it starts awaiting and only a tap ends it (a clear
-  that went through, or a dismiss when there's nothing to clear); the LED blinks per alert.
+  it at dimmed. Each printer's `alert` latches when it starts awaiting; a tap ends it (a clear that went
+  through, or a dismiss when there's nothing to clear), and so does `ALERT_DROP_MS` (60 s) of fresh
+  statuses all saying not awaiting (cleared elsewhere; `clearedSinceMs`, a stale gap restarts it).
+  A stale status alone never ends it. The LED blinks per alert. Not yet seen on a real clear.
 - `settings.cpp`: NVS namespace `bbb` (brightness, rot, dim, off, led, ledlvl). A new setting goes in
   `Settings` (`model.h`), `protocolApplyConfig`/`protocolSendSettings` (`protocol.cpp`), `settings.cpp`, and the page (`webui.cpp`).
 
@@ -68,8 +78,7 @@ node tools/fake_bambuddy.js 8000               # fake Bambuddy, 5 printers, stdi
   count) that was ignored, and `hmsShown()` gates the tile frame, the LED and the new-notice flash.
   A notice counts as new (flash, ignore dropped) only when its key changes or it was gone
   `HMS_FORGET_MS` (60 s; `hmsLastKey`/`hmsGoneMs`), so a missed poll changes nothing. Set from the
-  notice banner's button (`Hit::BannerAction`; `bannerHms*` in main.cpp keeps slot, printer id, key
-  and the action the button showed) or `POST /api/hms` {slot, id, key, ignore}; a slot whose printer
+  Detail screen's button (`Hit::DetailIgnore`, which acts on what the button says at the tap) or `POST /api/hms` {slot, id, key, ignore}; a slot whose printer
   id or key no longer matches is refused (409). The LED plays red (notices) then amber (plates) in one
   cycle (`alertLit` in led.cpp).
 - `POST /api/v1/printers/{id}/clear-plate` (empty body): worked from the board on printer 4 on 2026-11-27; FINISH + awaiting went to RUNNING and the next queued job started. Reply body not captured yet.

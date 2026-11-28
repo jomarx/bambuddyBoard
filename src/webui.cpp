@@ -129,6 +129,27 @@ static void handleState() {
         o["hmsIgnored"] = !p.hmsShown();
       }
     }
+    if (p.have) {   // what the Detail screen shows (the last status, even a stale one)
+      const PrinterInfo &f = p.info;
+      o["job"] = f.job;
+      o["layer"] = f.layer;
+      o["layers"] = f.layers;
+      o["nozzle"] = f.nozzle;
+      o["bed"] = f.bed;
+      o["ams"] = f.amsCount;
+      o["trayNow"] = f.trayNow;
+      o["jobSlots"] = f.jobSlots;
+      JsonArray tr = o["trays"].to<JsonArray>();   // A1-A4, Ext: "" empty, else "TYPE #RRGGBB"
+      for (int k = 0; k < TRAY_SLOTS; k++) {
+        const Tray &t = f.trays[k];
+        char s[32] = "";
+        if (t.loaded && t.hasColor)
+          snprintf(s, sizeof s, "%s #%02X%02X%02X", t.type, (t.color >> 11) * 255 / 31,
+                   ((t.color >> 5) & 63) * 255 / 63, (t.color & 31) * 255 / 31);
+        else if (t.loaded) snprintf(s, sizeof s, "%s ?", t.type);
+        tr.add(s);
+      }
+    }
   }
   JsonObject q = d["queue"].to<JsonObject>();
   q["have"] = g_queue.have;

@@ -11,24 +11,32 @@ Forked from claudeBoard (the Claude usage meter on the same board).
 
 - **Printers**: up to 8 tiles. A printing tile shows its percent, the time left and a progress bar;
   others say idle, finished, failed, paused or offline. A tile whose printer is awaiting a plate clear
-  turns amber and says "Clear plate". Only that tile does anything when tapped. The header names the
+  turns amber and says "Clear plate"; a tap on it clears the plate. A tap on any other tile opens that
+  printer's details (below). The header names the
   printer that will finish first and its time left ("Next done: A1 MINI JOM in 12m"; paused printers
   don't count).
 - **Printer notifications** (the HMS messages a printer shows on its own screen, as Bambuddy passes
   them on): the tile gets a frame, red for fatal/serious and amber for common, with the message along
-  the bottom. A tap on that tile shows the whole message for 8 s (a tile waiting for a plate clear still
+  the bottom. The printer's details show the whole message (a tile waiting for a plate clear still
   clears on a tap). A new one wakes the screen and flashes the LED red. The LED then blinks red once
   per printer with a notification, then the amber plate blinks in the same cycle, for as long as the
   printer reports it. Clear it on the printer or in Bambuddy; the board only shows it. Info-level ones
   get a grey frame and no LED. A tile that is waiting for a plate clear keeps its "Clear plate" face
   and gets only the frame (dark if it isn't red); a tap still clears it, and the notice can be read
   after that or on the settings page.
-- **Ignoring a notification**: tap its tile, then the banner's "Ignore it" button, or press Ignore
-  next to it on the settings page. A tap anywhere else on the banner just closes it. The tile and the
+- **Ignoring a notification**: tap its tile, then the details' "Ignore" button, or press Ignore
+  next to it on the settings page. The tile and the
   LED then go back to normal for that printer. Bambuddy and the printer still have it; the board just
   stops showing it until it changes (other text or severity) or is gone for a minute and comes back.
-  A missed poll or an info-level notice coming and going doesn't bring it back. A tap on the tile shows
-  an ignored one with a "Show it again" button. A restart forgets what was ignored.
+  A missed poll or an info-level notice coming and going doesn't bring it back. The details show an
+  ignored one dimmed, with a "Show again" button. A restart forgets what was ignored.
+- **A printer's details**: its state and percent, time left, the job's name, layer, nozzle and bed
+  temperatures, its notification, and a card per filament slot in the filament's colour: A1-A4 of the
+  AMS and Ext (the spool on the back; alone when there is no AMS), each with the type or sub-brand
+  ("PETG HF"). The slot feeding the nozzle has a white frame and says "now"; other slots the job uses
+  say "job". "?" means the printer didn't report a colour. Only the first AMS is shown. < and > (or the
+  dots) go to the other printers; a tap anywhere else, or BOOT, goes back to the tiles, and so does the
+  screen dimming. The settings page's /api/state carries the same data.
 - **Queue**: Bambuddy's print queue, read only. Printing jobs first (with the printer's percent, time
   left and a thin bar), then the waiting ones in queue order (print time, or "manual start",
   "scheduled", or "plate to clear" when their printer is waiting for one). Each job shows its filament
@@ -39,13 +47,15 @@ Forked from claudeBoard (the Claude usage meter on the same board).
   whether an API key is set, firmware, free memory.
 - The back LED blinks amber at full brightness when a plate needs clearing: a fast burst first, then
   one blink per waiting printer and a pause. It keeps blinking until that printer's tile is tapped, even
-  if the status goes stale or the plate is cleared from Bambuddy's page (the tile then stays amber and
-  says "cleared" or "no status", and a tap dismisses it). A clear that went through blinks green three
+  if the status goes stale (the tile then stays amber and says "no status", and a tap dismisses it). A
+  plate cleared somewhere else (Bambuddy's page, the printer, another device) shows as an amber
+  "cleared" tile; it ends by itself once Bambuddy has said cleared for a minute (each printer's status
+  is read every few seconds), or sooner with a tap. A clear that went through blinks green three
   times; a failed one blinks red and the alert stays. A dim blue pulse means Bambuddy can't be reached.
 
 A tap's result shows in a banner along the bottom for 4 seconds: `CLEARED`, the HTTP status Bambuddy
-answered with, or why the board didn't send anything ("nothing to clear", "no status, not sent",
-"just sent, wait 5 s", "too many, wait a minute").
+answered with, or why the board didn't send anything ("just sent, wait 5 s", "too many, wait a
+minute").
 
 ## Prints started outside Bambuddy's queue
 

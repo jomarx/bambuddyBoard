@@ -107,15 +107,32 @@ static int navPrevX() { return 8; }
 static int navNextX() { return W - 8 - NAV_BW; }
 
 // Text longer than one line goes on two: the banner then grows upward over the content.
-// A button ("Ignore it") adds a line under the text; the rest of the banner just closes it.
 static bool bannerTwoLines() { return g_ui.banner && g.width(g_ui.bannerText, 2) > W - 32; }
-static int bannerExtra() { return g_ui.banner ? (bannerTwoLines() ? 18 : 0) + (g_ui.bannerHint[0] ? 18 : 0) : 0; }
+static int bannerExtra() { return bannerTwoLines() ? 18 : 0; }
 static int bannerTop() { return navTop() - bannerExtra(); }
-// The button, on the banner's last line: x, width (y is navTop() + 3, height NAV_H - 6).
-static int bannerBtnW() { return g.width(g_ui.bannerHint, 2) + 32; }
-static int bannerBtnX() { return W / 2 - bannerBtnW() / 2; }
 
-static void navBar(int active) {
+// Splits t at the last space that keeps the first part inside room; the rest goes to second,
+// shortened to fit. One long word is shortened instead.
+static void splitLine(char *t, size_t n, char *second, size_t n2, int font, int room) {
+  second[0] = 0;
+  if (g.width(t, font) <= room) return;
+  int cut = -1;
+  for (int i = 0; t[i]; i++) {
+    if (t[i] != ' ') continue;
+    t[i] = 0;
+    const bool fits = g.width(t, font) <= room;
+    t[i] = ' ';
+    if (!fits) break;
+    cut = i;
+  }
+  if (cut < 0) { fitText(t, n, font, room); return; }
+  strlcpy(second, t + cut + 1, n2);
+  t[cut] = 0;
+  fitText(second, n2, font, room);
+}
+
+// count: the dots (pages, or printers on the Detail screen).
+static void navBar(int active, int count = (int)View::PageCount) {
   const int y = navTop(), cy = y + NAV_H / 2;
   if (g_ui.banner) {
     const uint16_t bg = g_ui.bannerKind == BannerKind::Ok ? C_OK_BG
@@ -124,33 +141,12 @@ static void navBar(int active) {
     strlcpy(t, g_ui.bannerText, sizeof t);
     const int top = bannerTop();
     g.rrect(8, top, W - 16, NAV_H + bannerExtra(), 6, bg);
-    if (g_ui.bannerHint[0]) {   // the last line: the button
-      g.rrect(bannerBtnX(), y + 3, bannerBtnW(), NAV_H - 6, 5, C_TEXT);
-      g.text(g_ui.bannerHint, W / 2, cy + 1, 2, C_BG, C_TEXT, MC_DATUM);
-    }
     if (!bannerTwoLines()) {
-      g.text(t, W / 2, g_ui.bannerHint[0] ? top + 13 : cy + 1, 2, C_TEXT, bg, MC_DATUM);
+      g.text(t, W / 2, cy + 1, 2, C_TEXT, bg, MC_DATUM);
       return;
     }
-    // Break at the last space that keeps line one inside; the rest is shortened to fit.
-    int cut = -1;
-    for (int i = 0; t[i]; i++) {
-      if (t[i] != ' ') continue;
-      t[i] = 0;
-      const bool fits = g.width(t, 2) <= W - 32;
-      t[i] = ' ';
-      if (!fits) break;
-      cut = i;
-    }
     char second[sizeof t];
-    if (cut < 0) {   // one long word: shorten it
-      fitText(t, sizeof t, 2, W - 32);
-      second[0] = 0;
-    } else {
-      strlcpy(second, t + cut + 1, sizeof second);
-      t[cut] = 0;
-      fitText(second, sizeof second, 2, W - 32);
-    }
+    splitLine(t, sizeof t, second, sizeof second, 2, W - 32);
     g.text(t, W / 2, top + 13, 2, C_TEXT, bg, MC_DATUM);
     g.text(second, W / 2, top + 31, 2, C_TEXT, bg, MC_DATUM);
     return;
@@ -161,7 +157,7 @@ static void navBar(int active) {
   x = navNextX();
   g.rrect(x, y, NAV_BW, NAV_H, 6, C_TRACK);
   g.tri(x + 17, cy - 7, x + 17, cy + 7, x + 28, cy, C_TEXT);           // >
-  const int n = (int)View::PageCount, sp = 14, dx = W / 2 - (n - 1) * sp / 2;
+  const int n = count, sp = 14, dx = W / 2 - (n - 1) * sp / 2;
   for (int i = 0; i < n; i++) {
     if (i == active) g.circle(dx + i * sp, cy, 3, C_TEXT);
     else g.circle(dx + i * sp, cy, 2, C_DIM);
@@ -169,9 +165,6 @@ static void navBar(int active) {
 }
 
 static Hit navHit(int x, int y) {
-  if (g_ui.banner && g_ui.bannerHint[0] && y >= navTop() - 4 &&
-      x >= bannerBtnX() - 12 && x < bannerBtnX() + bannerBtnW() + 12)
-    return Hit::BannerAction;   // some slack around the button, like the nav buttons
   if (g_ui.banner && y >= bannerTop() - 4) return Hit::Banner;
   if (y < navTop() - 4) return Hit::None;          // a little slack above the buttons
   if (g_ui.banner) return Hit::Banner;
@@ -359,6 +352,179 @@ static void drawPrinters() {
     for (int i = 0; i < g_printerCount; i++) drawTile(i);
   }
   navBar((int)View::Printers);
+}
+
+// ---------- one printer ----------
+//
+// Left (top in portrait): state and percent, time left, the job, layers, temperatures and the
+// notification with its Ignore / Show again button. Right (bottom): a card per filament slot in
+// the filament's colour: A1-A4 of the first AMS, then Ext (the external spool). A thick light
+// frame and "now" mark the slot feeding the nozzle, "job" the others the job uses.
+
+static const int CARD_GAP = 6;
+
+static int infoW() { return land ? 148 : W - 24; }
+
+static void cardRect(int idx, int &x, int &y, int &w, int &h) {
+  const int bottom = navTop() - GAP;
+  if (land) {
+    const int left = 12 + infoW() + 8, top = GRID_TOP + 2;
+    w = (W - 12 - left - CARD_GAP) / 2;
+    h = (bottom - top - 2 * CARD_GAP) / 3;
+    x = left + (idx % 2) * (w + CARD_GAP);
+    y = top + (idx / 2) * (h + CARD_GAP);
+  } else {
+    const int top = 196;
+    w = (W - 24 - 2 * CARD_GAP) / 3;
+    h = (bottom - top - CARD_GAP) / 2;
+    x = 12 + (idx % 3) * (w + CARD_GAP);
+    y = top + (idx / 3) * (h + CARD_GAP);
+  }
+}
+
+// The notification button: where it is, and its label (width 0 when there is no notification).
+static const char *detailBtn(const Printer &p, int &x, int &y, int &w, int &h) {
+  x = 12;
+  y = land ? 186 : 168;
+  h = 20;
+  const char *label = !p.hmsCount ? "" : p.hmsShown() ? "Ignore" : "Show again";
+  w = label[0] ? g.width(label, 2) + 24 : 0;
+  return label;
+}
+
+static void fmtTemp(char *out, size_t n, const char *name, int16_t cur, int16_t target) {
+  if (cur <= -1000) { snprintf(out, n, "%s -", name); return; }
+  if (target > 0) snprintf(out, n, "%s %d/%d C", name, cur, target);
+  else snprintf(out, n, "%s %d C", name, cur);
+}
+
+static void drawCard(const Printer &p, int slot, int idx) {
+  const Tray &t = p.info.trays[slot];
+  int x, y, w, h;
+  cardRect(idx, x, y, w, h);
+  const bool now = p.info.trayNow == slot;
+  const bool job = p.info.jobSlots & (1 << slot);
+  if (now) {   // a thick light frame round the card
+    g.rrect(x, y, w, h, 6, C_TEXT);
+    x += 3; y += 3; w -= 6; h -= 6;
+  }
+  uint16_t bg = C_BG, fg = C_DIM;
+  if (t.loaded && t.hasColor) {
+    bg = t.color;
+    const int r = (bg >> 11) * 255 / 31, gr = ((bg >> 5) & 63) * 255 / 63, b = (bg & 31) * 255 / 31;
+    fg = r * 299 + gr * 587 + b * 114 > 140000 ? C_BG : C_TEXT;
+  } else if (t.loaded) {
+    bg = C_TRACK;
+    fg = C_TEXT;
+  }
+  g.rrect(x, y, w, h, now ? 4 : 6, bg);
+  if (!now) g.rframe(x, y, w, h, 6, t.loaded ? C_DIM : C_TRACK);
+  char label[4];
+  if (slot == TRAY_EXT) strlcpy(label, "Ext", sizeof label);
+  else snprintf(label, sizeof label, "A%d", slot + 1);
+  g.text(label, x + 5, y + 3, 2, fg, bg);
+  if (now || job) g.text(now ? "now" : "job", x + w - 5, y + 3, 2, fg, bg, TR_DATUM);
+  char type[sizeof t.type + 3];
+  strlcpy(type, !t.loaded ? "empty" : t.type, sizeof type);
+  if (t.loaded && !t.hasColor) strlcat(type, " ?", sizeof type);
+  const int font = g.width(type, 2) <= w - 10 ? 2 : 1;
+  fitText(type, sizeof type, font, w - 10);
+  g.text(type, x + 5, y + h - (font == 2 ? 19 : 12), font, fg, bg);
+}
+
+static void drawDetail() {
+  const int i = g_ui.detail;
+  if (i < 0 || i >= g_printerCount) { drawPrinters(); return; }
+  g.fill(C_BG);
+  const Printer &p = g_printers[i];
+  const PrinterInfo &f = p.info;
+  char left[sizeof p.name + 4], pos[8];
+  snprintf(left, sizeof left, "< %s", p.name);
+  snprintf(pos, sizeof pos, "%d/%d", i + 1, g_printerCount);
+  header(left, pos, C_DIM);
+
+  const int x = 12, w = infoW();
+  int y = GRID_TOP + 2;
+  const bool fresh = p.fresh();
+  uint16_t c;
+  const char *word = stateWord(p, c);
+  if (!fresh) { word = p.have ? "no status" : "..."; c = C_DIM; }
+  char s[64];
+  if (fresh && busy(p) && p.connected && p.progress >= 0) {
+    snprintf(s, sizeof s, "%d%%", p.progress);
+    const int pw = g.text(s, x, y, 4, C_TEXT, C_BG);
+    g.text(word, x + pw + 8, y + 8, 2, c, C_BG);
+  } else {
+    g.text(word, x, y, g.width(word, 4) <= w ? 4 : 2, c, C_BG);
+  }
+  y += 28;
+  if (fresh && p.awaiting) {
+    g.text(p.clearing ? "clearing the plate" : "plate to clear", x, y, 2, C_AMBER, C_BG);
+  } else if (fresh && busy(p) && p.remaining >= 0) {
+    char m[12];
+    fmtMinutes(m, sizeof m, p.remaining);
+    snprintf(s, sizeof s, "%s left", m);
+    g.text(s, x, y, 2, C_MUTED, C_BG);
+  }
+  y += 18;
+  strlcpy(s, f.job[0] ? f.job : "no job", sizeof s);
+  fitText(s, sizeof s, 2, w);
+  g.text(s, x, y, 2, f.job[0] ? C_TEXT : C_DIM, C_BG);
+  y += 18;
+  if (f.layers > 0) {
+    snprintf(s, sizeof s, "Layer %d/%d", max<int>(f.layer, 0), f.layers);
+    g.text(s, x, y, 2, C_MUTED, C_BG);
+  }
+  y += 18;
+  char t2[24];
+  fmtTemp(s, sizeof s, "Nozzle", f.nozzle, f.nozzleTarget);
+  fmtTemp(t2, sizeof t2, "Bed", f.bed, f.bedTarget);
+  if (land) {
+    g.text(s, x, y, 2, C_MUTED, C_BG);
+    y += 18;
+    g.text(t2, x, y, 2, C_MUTED, C_BG);
+  } else {
+    strlcat(s, "   ", sizeof s);
+    strlcat(s, t2, sizeof s);
+    fitText(s, sizeof s, 2, w);
+    g.text(s, x, y, 2, C_MUTED, C_BG);
+  }
+  y += 20;
+
+  if (p.hmsCount) {   // the notification, on two lines, and its button
+    const bool shown = p.hmsShown();
+    const uint16_t hc = !shown ? C_DIM : p.hmsSeverity <= 2 ? C_RED : p.hmsSeverity == 3 ? C_AMBER : C_MUTED;
+    char t[sizeof p.hms + 24], second[sizeof t];
+    snprintf(t, sizeof t, "%s%s", shown ? "" : "ignored: ", p.hms);
+    if (p.hmsCount > 1) {
+      const size_t n = strlen(t);
+      snprintf(t + n, sizeof t - n, " (+%d more)", p.hmsCount - 1);
+    }
+    splitLine(t, sizeof t, second, sizeof second, 2, w);
+    g.text(t, x, y, 2, hc, C_BG);
+    if (second[0]) g.text(second, x, y + 16, 2, hc, C_BG);
+    int bx, by, bw, bh;
+    const char *label = detailBtn(p, bx, by, bw, bh);
+    g.rrect(bx, by, bw, bh, 5, C_TEXT);
+    g.text(label, bx + bw / 2, by + bh / 2 + 1, 2, C_BG, C_TEXT, MC_DATUM);
+  }
+
+  // The filament slots: A1-A4 when there is an AMS, then the external spool.
+  if (p.have) {
+    const bool ams = f.amsCount > 0;
+    if (ams) for (int k = 0; k < 4; k++) drawCard(p, k, k);
+    drawCard(p, TRAY_EXT, ams ? 4 : 0);
+    int cx, cy, cw, ch;
+    cardRect(ams ? 5 : 1, cx, cy, cw, ch);
+    const char *note = !ams ? "no AMS" : f.amsCount > 1 ? "+ more AMS" : "";
+    if (note[0]) {
+      char nt[24];
+      strlcpy(nt, note, sizeof nt);
+      fitText(nt, sizeof nt, 2, cw);
+      g.text(nt, cx + cw / 2, cy + ch / 2, 2, C_DIM, C_BG, MC_DATUM);
+    }
+  }
+  navBar(i, g_printerCount);
 }
 
 // ---------- queue ----------
@@ -628,6 +794,7 @@ void uiRender(View v) {
       case View::Setup: drawSetup(); break;
       case View::Network: drawNetwork(); break;
       case View::Queue: drawQueue(); break;
+      case View::Detail: drawDetail(); break;
       default: drawPrinters(); break;
     }
     spr.pushSprite(0, band);
@@ -640,8 +807,20 @@ HitResult uiHitTest(View v, int x, int y) {
     if (y >= btnY() - 10 && y <= btnY() + BTN_H + 10) r.kind = Hit::SetupCancel;
     return r;
   }
+  if (v == View::Detail && !g_ui.banner && g_ui.detail >= 0 && g_ui.detail < g_printerCount) {
+    int bx, by, bw, bh;
+    detailBtn(g_printers[g_ui.detail], bx, by, bw, bh);
+    if (bw && x >= bx - 8 && x < bx + bw + 12 && y >= by - 6 && y < by + bh + 1) {
+      r.kind = Hit::DetailIgnore;
+      return r;
+    }
+  }
   r.kind = navHit(x, y);
   if (r.kind != Hit::None) return r;
+  if (v == View::Detail) {   // the header or the content: back to the tiles
+    if (y < navTop() - 4) r.kind = Hit::Back;
+    return r;
+  }
   if (v == View::Queue && y >= GRID_TOP && y < navTop() - GAP) {
     r.kind = Hit::QueueList;
     return r;

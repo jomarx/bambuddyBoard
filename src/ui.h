@@ -7,6 +7,7 @@ enum class View : uint8_t {
   Queue = 1,      // Bambuddy's print queue: printing, then pending (read only)
   Network = 2,    // Wi-Fi, board IP, Bambuddy, memory
   PageCount = 3,  // number of pageable screens
+  Detail,         // one printer: job, temperatures, filament per slot (g_ui.detail); over Printers
   Setup,          // the setup network is open (portal.cpp)
 };
 
@@ -19,7 +20,7 @@ struct UiState {
   bool banner = false;
   BannerKind bannerKind = BannerKind::Refused;
   char bannerText[104] = "";
-  char bannerHint[28] = "";   // a button on a line under the text ("Ignore it"), or empty
+  int8_t detail = 0;          // the printer slot the Detail screen shows
 };
 extern UiState g_ui;
 
@@ -37,7 +38,8 @@ enum class Hit : uint8_t {
   Printer,        // a printer tile, index in HitResult
   QueueList,      // the queue's list: shows the next rows
   Banner,         // the result banner (tap dismisses it)
-  BannerAction,   // the button on a notification banner (Ignore it / Show it again)
+  Back,           // Detail: anywhere but its buttons, back to the tiles
+  DetailIgnore,   // Detail: the notification's Ignore / Show again button
   SetupCancel,    // Cancel on the setup screen
 };
 

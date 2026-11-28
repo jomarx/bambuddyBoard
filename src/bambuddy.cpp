@@ -125,6 +125,68 @@ static void fetchList() {
   post(r);
 }
 
+// "RRGGBBAA" (Bambu's tray colours, no #) -> RGB565; alpha 00 or anything malformed: unknown.
+static bool trayColor(const char *s, uint16_t &out) {
+  if (!s) return false;
+  const size_t n = strlen(s);
+  if (n != 6 && n != 8) return false;
+  for (size_t i = 0; i < n; i++) if (!isxdigit((unsigned char)s[i])) return false;
+  const uint32_t v = strtoul(s, nullptr, 16);
+  if (n == 8 && (v & 0xFF) == 0) return false;
+  const uint32_t rgb = n == 8 ? v >> 8 : v;
+  const uint8_t r = rgb >> 16, g = rgb >> 8, b = rgb;
+  out = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
+  return true;
+}
+
+static void readTray(JsonObjectConst t, Tray &out) {
+  const char *type = t["tray_type"] | "";
+  const char *sub = t["tray_sub_brands"] | "";
+  out.loaded = type[0] != 0;
+  if (!out.loaded) return;
+  copyAscii(out.type, sizeof out.type, sub[0] ? sub : type);
+  out.hasColor = trayColor(t["tray_color"] | "", out.color);
+}
+
+// Bambu's tray numbers (tray_now, ams_mapping): AMS n tray t is n*4+t, 254 the external spool,
+// 255 none. Our slot, or -1 for none or a tray of another AMS.
+static int8_t traySlot(int v) {
+  if (v == 254) return TRAY_EXT;
+  if (v >= 0 && v < 4) return v;
+  return -1;
+}
+
+static int16_t whole(JsonVariantConst v) { return v.is<float>() ? (int16_t)lroundf(v.as<float>()) : -1000; }
+
+static void readInfo(JsonObjectConst d, PrinterInfo &o) {
+  const char *job = d["subtask_name"] | "";
+  copyAscii(o.job, sizeof o.job, job[0] ? job : (d["current_print"] | ""));
+  o.layer = d["layer_num"].is<int>() ? d["layer_num"].as<int>() : -1;
+  o.layers = d["total_layers"].is<int>() ? d["total_layers"].as<int>() : -1;
+  JsonObjectConst t = d["temperatures"];
+  o.nozzle = whole(t["nozzle"]);
+  o.nozzleTarget = whole(t["nozzle_target"]);
+  o.bed = whole(t["bed"]);
+  o.bedTarget = whole(t["bed_target"]);
+  JsonArrayConst ams = d["ams"];
+  o.amsCount = min<size_t>(ams.size(), 255);
+  if (o.amsCount) {
+    int i = 0;
+    for (JsonObjectConst tr : ams[0]["tray"].as<JsonArrayConst>()) {
+      if (i >= 4) break;
+      readTray(tr, o.trays[i++]);
+    }
+  }
+  JsonArrayConst vt = d["vt_tray"];
+  if (vt.size()) readTray(vt[0], o.trays[TRAY_EXT]);
+  o.trayNow = d["tray_now"].is<int>() ? traySlot(d["tray_now"].as<int>()) : -1;
+  o.jobSlots = 0;
+  for (JsonVariantConst m : d["ams_mapping"].as<JsonArrayConst>()) {
+    const int8_t s = m.is<int>() ? traySlot(m.as<int>()) : -1;
+    if (s >= 0) o.jobSlots |= 1 << s;
+  }
+}
+
 // GETs one printer's status; true when a good one arrived.
 static bool fetchStatus(uint8_t slot) {
   WiFiClient c;
@@ -146,6 +208,22 @@ static bool fetchStatus(uint8_t slot) {
     filter["awaiting_plate_clear"] = true;
     filter["progress"] = true;
     filter["remaining_time"] = true;
+    filter["subtask_name"] = true;
+    filter["current_print"] = true;
+    filter["layer_num"] = true;
+    filter["total_layers"] = true;
+    filter["temperatures"]["nozzle"] = true;
+    filter["temperatures"]["nozzle_target"] = true;
+    filter["temperatures"]["bed"] = true;
+    filter["temperatures"]["bed_target"] = true;
+    filter["tray_now"] = true;
+    filter["ams_mapping"] = true;
+    JsonObject tf = filter["ams"].add<JsonObject>()["tray"].add<JsonObject>();
+    for (JsonObject t : {tf, filter["vt_tray"].add<JsonObject>()}) {
+      t["tray_type"] = true;
+      t["tray_color"] = true;
+      t["tray_sub_brands"] = true;
+    }
     JsonObject hf = filter["hms_errors"].add<JsonObject>();   // applies to every element
     hf["severity"] = true;
     hf["description"] = true;
@@ -158,6 +236,7 @@ static bool fetchStatus(uint8_t slot) {
       r.awaiting = doc["awaiting_plate_clear"] | false;
       r.progress = doc["progress"].is<float>() ? (int8_t)constrain(doc["progress"].as<float>(), 0.0f, 100.0f) : -1;
       r.remaining = doc["remaining_time"].is<float>() ? (int16_t)doc["remaining_time"].as<float>() : -1;
+      readInfo(doc.as<JsonObjectConst>(), r.info);
       // The most severe notification (lowest level number; unknown levels count as info).
       for (JsonObject e : doc["hms_errors"].as<JsonArray>()) {
         if (r.hmsCount < 255) r.hmsCount++;
