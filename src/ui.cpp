@@ -327,7 +327,7 @@ static void drawPrinters() {
       fmtMinutes(m, sizeof m, next->remaining);
       snprintf(t, sizeof t, "in %s", m);
     }
-    header(left, t, C_BAMBU);
+    header(left, t, C_TEXT);   // white: green on the dark header was hard to read
   } else {
     header("Printers");
   }
