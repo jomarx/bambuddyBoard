@@ -25,7 +25,7 @@
 //       (its own network + a page at 192.168.4.1, see portal.h); same as holding BOOT 5 s
 //
 // Device -> host
-//   {"type":"hello","fw":"0.1.0","app":"bambuddyBoard"}         (on boot and on request)
+//   {"type":"hello","fw":"0.2.0","app":"bambuddyBoard"}         (on boot and on request)
 //   {"type":"cfg",...}                                           (after hello and every cfg)
 //   {"type":"net","configured":true,"ssid":"...","host":"...","port":8000,"keySet":true,
 //    "dhcp":true,"ip":"...","wifi":"connected","rssi":-60,"bambuddy":"reachable",

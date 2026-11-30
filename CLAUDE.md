@@ -60,7 +60,9 @@ node tools/fake_bambuddy.js 8000               # fake Bambuddy, 5 printers, stdi
   it at dimmed. Each printer's `alert` latches when it starts awaiting; a tap ends it (a clear that went
   through, or a dismiss when there's nothing to clear), and so does `ALERT_DROP_MS` (60 s) of fresh
   statuses all saying not awaiting (cleared elsewhere; `clearedSinceMs`, a stale gap restarts it).
-  A stale status alone never ends it. The LED blinks per alert. Not yet seen on a real clear.
+  A stale status alone never ends it. The LED blinks per alert. Seen 2026-11-28 on two plates cleared
+  outside the board: both alerts ended 68-73 s after Bambuddy first said not awaiting (60 s plus the
+  7.5 s status round robin).
 - `settings.cpp`: NVS namespace `bbb` (brightness, rot, dim, off, led, ledlvl). A new setting goes in
   `Settings` (`model.h`), `protocolApplyConfig`/`protocolSendSettings` (`protocol.cpp`), `settings.cpp`, and the page (`webui.cpp`).
 
@@ -97,7 +99,7 @@ node tools/fake_bambuddy.js 8000               # fake Bambuddy, 5 printers, stdi
 - CH340 auto-reset: DTR/RTS drive EN and GPIO0; the firmware ignores BOOT until it reads released.
 - The e32n28t (no touch) env builds but has no way to clear a plate yet (BOOT only pages).
 
-## Status (0.1.0)
+## Status (0.2.0)
 
 Flashed 2026-11-27 (the CH340 was COM8). Set up from a phone through the setup network (fixed IP 192.168.68.200), polls all five printers on the live Bambuddy, and a tap on A1 MINI JOM's amber tile cleared its plate (banner CLEARED). Rotation 3 (landscape) checked on the glass. Settings page tested from the PC (load, save, 415 on a form post,
 403 on a foreign Host). Prints started outside the queue never set awaiting_plate_clear. Queue page (2026-11-27): the board fetched the live queue (4 printing) per /api/state; its layout, pending jobs and paging not yet seen on the glass (`tools/fake_bambuddy.js` has a queue with pending, unassigned, manual and scheduled jobs, and `queue N` for paging). Ignoring the a1 jom belt notice via /api/hms checked 2026-11-27 (held across polls; 409 on a wrong key or printer id, 400/403/415); the banner button and the red-then-amber LED checked on the glass by the user; the frame on a waiting tile not yet seen. Not yet tried: the fake's failure cases (4xx/429/timeouts), landscape, the e32n28t env, the LED blinks and screen-off on the glass.

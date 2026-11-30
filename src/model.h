@@ -1,7 +1,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FW_VERSION "0.1.0"
+#define FW_VERSION "0.2.0"
 
 // The back RGB LED: printer status (amber pulse while a plate waits, flashes on results) or dark.
 enum class LedMode : uint8_t { Off = 0, Status = 1 };
